@@ -1,0 +1,383 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── 인증 (Google OAuth 전용, httpOnly 쿠키 세션 — Credentials 없음) ───────────
+// TheThinker의 User 모델 형태(provider/oauthId + @@unique)를 따르되, VoiceVault는
+// email/password 가입 자체가 없으므로 password 필드는 두지 않는다(계획서 "인증 & 가입
+// 게이트" 절 — Google OAuth가 유일한 로그인 경로).
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  image         String?
+  emailVerified DateTime?
+  provider      String    @default("google")
+  /// provider가 매긴 고유 사용자 ID(Google profile.id). 초대코드 대기 단계(계정 미생성)에는
+  /// 아직 이 값이 없으므로 seed로 미리 만드는 OWNER 행도 null로 시작할 수 있다.
+  oauthId       String?
+  /// OWNER는 과금 로직을 건너뛰고 무제한 사용(seed.ts가 시딩), MEMBER는 plan에 따라 과금.
+  role          String    @default("MEMBER")
+  /// MEMBER 전용 — SUBSCRIPTION(정기결제) | TOKEN(선불 충전). OWNER는 null.
+  plan          String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  notebooks         Notebook[]
+  recordings        Recording[]
+  templates         Template[]
+  tags              Tag[]
+  smartCollections  SmartCollection[]
+  knowledgeSources  KnowledgeSource[]
+  qaThreads         QaThread[]
+  subscription      Subscription?
+  tokenLedgerEntries TokenLedgerEntry[]
+  usageEvents       UsageEvent[]
+  shareLogs         ShareLog[]
+
+  // MariaDB/InnoDB는 unique 인덱스에서 NULL을 서로 다른 값으로 취급하므로 초대코드 대기
+  // 상태(oauthId 미확정)의 여러 행이 이 제약에 걸리지 않는다 — TheThinker task-014에서
+  // 동일 패턴 실측 확인됨(그 프로젝트 schema.prisma 주석 참고).
+  @@unique([provider, oauthId])
+}
+
+// ─── 노트북(폴더) ───────────────────────────────────────────────────────────
+
+model Notebook {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recordings       Recording[]
+  knowledgeSources KnowledgeSource[]
+
+  @@index([userId])
+}
+
+// ─── 녹음·전사 ──────────────────────────────────────────────────────────────
+
+model Recording {
+  id          String   @id @default(cuid())
+  userId      String
+  notebookId  String?
+  title       String
+  storagePath String
+  durationSec Int?
+  /// UPLOADED | TRANSCRIBING | TRANSCRIBED | ANALYZING | ANALYZED | FAILED
+  status      String   @default("UPLOADED")
+  /// 부가정보(전부 선택 입력) — promptBuilder.ts가 값이 있을 때만 "배경 정보" 블록으로 반영.
+  topic       String?
+  purpose     String?
+  issues      String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notebook   Notebook?   @relation(fields: [notebookId], references: [id], onDelete: SetNull)
+  speakers   Speaker[]
+  transcript Transcript?
+  analyses   Analysis[]
+  mindMaps   MindMap[]
+  tags       RecordingTag[]
+  shareLinks ShareLink[]
+
+  @@index([userId, status])
+  @@index([notebookId])
+}
+
+model Speaker {
+  id          String  @id @default(cuid())
+  recordingId String
+  /// WhisperX/pyannote 원본 라벨(예: SPEAKER_00).
+  label       String
+  displayName String?
+
+  recording Recording            @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  segments  TranscriptSegment[]
+
+  @@unique([recordingId, label])
+}
+
+model Transcript {
+  id          String   @id @default(cuid())
+  recordingId String   @unique
+  fullText    String   @db.LongText
+  language    String?
+  createdAt   DateTime @default(now())
+
+  recording Recording            @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  segments  TranscriptSegment[]
+}
+
+model TranscriptSegment {
+  id           String @id @default(cuid())
+  transcriptId String
+  speakerId    String?
+  /// 세그먼트 순서(0-base) — 화자분리 정렬 이후에도 원문 순서를 보존.
+  seq          Int
+  startSec     Float
+  endSec       Float
+  text         String @db.Text
+
+  transcript Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
+  speaker    Speaker?   @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+
+  @@index([transcriptId, seq])
+}
+
+// ─── 템플릿·분석 ────────────────────────────────────────────────────────────
+
+model Template {
+  id             String   @id @default(cuid())
+  /// null이면 시스템 기본 템플릿(Phase 2 시드, 전 사용자 공용). 값이 있으면 사용자 정의.
+  userId         String?
+  name           String
+  category       String
+  promptTemplate String   @db.Text
+  outputSchema   Json
+  isSystem       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user      User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  analyses  Analysis[]
+
+  @@index([userId])
+}
+
+model Analysis {
+  id          String   @id @default(cuid())
+  recordingId String
+  templateId  String
+  resultJson  Json?
+  /// PENDING | RUNNING | DONE | FAILED
+  status      String   @default("PENDING")
+  errorMessage String? @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  recording Recording  @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  template  Template   @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  mindMaps  MindMap[]
+
+  @@index([recordingId])
+  @@index([templateId])
+}
+
+model MindMap {
+  id          String   @id @default(cuid())
+  recordingId String
+  analysisId  String?
+  dataJson    Json
+  createdAt   DateTime @default(now())
+
+  recording Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  analysis  Analysis? @relation(fields: [analysisId], references: [id], onDelete: SetNull)
+
+  @@index([recordingId])
+}
+
+// ─── 태그 ───────────────────────────────────────────────────────────────────
+
+model Tag {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  /// Obsidian 태그 네임스페이스 힌트(type/*, template/*, notebook/* 등) — Phase 4 vault 동기화용.
+  namespace String?
+  createdAt DateTime @default(now())
+
+  user             User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recordings       RecordingTag[]
+  knowledgeSources KnowledgeSourceTag[]
+
+  @@unique([userId, name])
+}
+
+model RecordingTag {
+  recordingId String
+  tagId       String
+
+  recording Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  tag       Tag       @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([recordingId, tagId])
+}
+
+// ─── Ask Q&A ────────────────────────────────────────────────────────────────
+
+model QaThread {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages QaMessage[]
+
+  @@index([userId])
+}
+
+model QaMessage {
+  id        String   @id @default(cuid())
+  threadId  String
+  /// USER | ASSISTANT
+  role      String
+  content   String   @db.Text
+  /// Recording/KnowledgeSource 출처 인용 — [{sourceType, sourceId, title, snippet}]
+  citations Json?
+  createdAt DateTime @default(now())
+
+  thread QaThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+}
+
+// ─── 결제·사용량 (Phase 9 대비, Phase 0은 스키마만) ────────────────────────────
+
+model Subscription {
+  id                String    @id @default(cuid())
+  userId            String    @unique
+  /// ACTIVE | CANCELED | PAST_DUE | NONE
+  status            String    @default("NONE")
+  planCode          String?
+  /// 포트원 빌링키 참조만 저장 — 카드번호 원본은 저장하지 않는다(계획서 "결제 및 사용량 과금" 절).
+  billingKeyRef     String?
+  currentPeriodEnd  DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model TokenLedgerEntry {
+  id            String   @id @default(cuid())
+  userId        String
+  /// 양수=충전, 음수=차감.
+  delta         Int
+  reason        String
+  balanceAfter  Int
+  createdAt     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model UsageEvent {
+  id         String   @id @default(cuid())
+  userId     String
+  /// STT | LLM | ASK
+  type       String
+  /// 단위는 type에 따라 다르다(STT=분, LLM/ASK=요청 또는 추정 토큰).
+  quantity   Float
+  costTokens Int?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type, createdAt])
+}
+
+// ─── 대외 지식 API 게이트웨이 ────────────────────────────────────────────────
+
+model ExternalApiKey {
+  id                 String    @id @default(cuid())
+  projectName        String
+  /// 평문 키는 발급 시점 응답에만 노출, DB에는 해시만 저장.
+  keyHash            String    @unique
+  allowedNotebookIds Json?
+  allowedTags        Json?
+  rpm                Int?
+  rpd                Int?
+  createdAt          DateTime  @default(now())
+  revokedAt          DateTime?
+}
+
+// ─── 지식저장소 — 조건 기반 그룹핑 / 외부 지식 주입 ─────────────────────────────
+
+model SmartCollection {
+  id         String   @id @default(cuid())
+  userId     String
+  name       String
+  /// {tags?: string[], category?: string, notebookId?: string, dateFrom?, dateTo?, speakerName?}
+  filterJson Json
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model KnowledgeSource {
+  id         String   @id @default(cuid())
+  userId     String
+  notebookId String?
+  title      String
+  content    String   @db.MediumText
+  /// MANUAL | FILE_UPLOAD | URL | EXTERNAL_PUBLISH
+  sourceType String
+  /// URL 또는 게시한 ExternalApiKey.projectName
+  originRef  String?
+  createdAt  DateTime @default(now())
+
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notebook Notebook?            @relation(fields: [notebookId], references: [id], onDelete: SetNull)
+  tags     KnowledgeSourceTag[]
+
+  @@index([userId])
+  @@index([notebookId])
+}
+
+model KnowledgeSourceTag {
+  knowledgeSourceId String
+  tagId             String
+
+  knowledgeSource KnowledgeSource @relation(fields: [knowledgeSourceId], references: [id], onDelete: Cascade)
+  tag             Tag             @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([knowledgeSourceId, tagId])
+}
+
+// ─── 공유(멀티채널) ─────────────────────────────────────────────────────────
+
+model ShareLink {
+  id          String    @id @default(cuid())
+  /// crypto.randomBytes(24) 등 추측 불가능한 값만 — 순번 등 예측 가능한 생성 금지(developer.md 금기).
+  token       String    @unique
+  recordingId String
+  createdBy   String
+  expiresAt   DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  recording Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@index([recordingId])
+}
+
+model ShareLog {
+  id           String   @id @default(cuid())
+  userId       String
+  recordingId  String
+  /// EMAIL | TELEGRAM | KAKAO
+  channel      String
+  /// 채널별 의미: 이메일 주소 / 텔레그램 chatId / 카카오 식별자
+  recipientRef String
+  shareLinkId  String?
+  /// SENT | FAILED | SKIPPED
+  status       String
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}

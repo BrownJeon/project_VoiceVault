@@ -1,0 +1,8 @@
+# WhisperX + pyannote 상시구동 FastAPI 서비스 의존성 (계획서 "STT + 화자분리" 절).
+# 버전은 CPU-only 가정(계획서 "템플릿 시스템 / WhisperX 파이프라인" 절) 기준 실측 후
+# analyst가 Phase 1에서 조정한다 — Phase 0은 뼈대만이라 상한만 넉넉히 잡아둔다.
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.32,<1.0
+whisperx>=3.3,<4.0
+pyannote.audio>=3.3,<4.0
+python-multipart>=0.0.12,<1.0

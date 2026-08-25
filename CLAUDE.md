@@ -1,0 +1,143 @@
+# VoiceVault
+
+**녹음 전사·템플릿 AI분석·지식저장소 웹앱 — 플라우드노트(Plaud Note) 벤치마킹**
+
+휴대폰으로 녹음한 파일을 업로드하면 WhisperX+화자분리로 전사하고, 사전에 만들어둔 템플릿으로 AI 분석해 Obsidian vault 기반 지식저장소를 구축한다. 다른 프로젝트(bjj-trainning 등)와는 코드/DB를 직접 결합하지 않고, VoiceVault가 제공하는 지식 API로만 느슨하게 연계한다.
+
+## 기술 스택
+
+| 영역 | 기술 |
+|------|------|
+| 프론트엔드·API | Next.js 16 (App Router) + TypeScript + Tailwind v4 |
+| 데이터베이스 | MariaDB (NAS, Prisma 6) |
+| 인증 | Google OAuth(`shared/auth-oauth` 코어 재사용) + httpOnly 쿠키 세션 + 초대코드 게이트(env `SIGNUP_INVITE_CODE`) |
+| 메인 LLM | home-m4-api `/v1/chat` (Ollama: llama3/llama3.3/glm-4.7-flash) — Claude CLI 구독 미사용 |
+| STT+화자분리 | WhisperX(faster-whisper)+pyannote.audio 3.x, 상시구동 FastAPI(`whisper-service/`, 127.0.0.1:8090) |
+| 지식저장 | MariaDB(운영데이터) + `knowledge-vault/`(Obsidian 마크다운, 단방향 파생 뷰) |
+| Ask Q&A 검색 | home-m4-api `/v1/kb/docs.voicevault/search` (Qdrant, bge-m3) |
+| 결제 | 포트원(PortOne)+토스페이먼츠 신모듈 빌링키 |
+| 공유 | `ShareChannel` 추상화(1차 EMAIL만 구현, TELEGRAM/KAKAO는 인터페이스만) |
+
+## 디렉토리 구조
+
+```
+VoiceVault/
+├── .claude/{settings.json, agents/{leader,developer,analyst,reviewer,qa}.md}
+├── agent-vault/{00-Context,10-Flow,20-Log,30-Knowledge}
+├── knowledge-vault/          # Obsidian이 여는 vault 루트 (자동 생성, 단방향)
+├── prisma/{schema.prisma, seed.ts}
+├── whisper-service/          # WhisperX+pyannote FastAPI (상시구동)
+├── src/
+│   ├── app/                  # 페이지 + API Route (api/v1/knowledge/*는 대외 공개 API)
+│   ├── components/
+│   └── lib/{ai,whisper,vault,knowledge-api,billing,share,mail,auth,tags}/
+├── ecosystem.config.js       # Next.js(3008) + whisper-service(127.0.0.1:8090)
+└── .env.example
+```
+
+## 환경 변수
+
+`.env.example` → `.env` 복사 후 채운다. 주요 그룹: DB_*(NAS MariaDB), SIGNUP_INVITE_CODE, GOOGLE_CLIENT_ID/SECRET, AI_API_BASE/AI_API_KEY(home-m4-api), HF_TOKEN(pyannote 라이선스), SMTP_*(공유 이메일), PORTONE_*(Phase 9). `.env`는 절대 커밋하지 않는다.
+
+## 데이터 모델
+
+전체 Prisma 스키마 설계는 승인된 계획 문서(`/home/brownjeon/.claude/plans/abundant-exploring-eich.md`, v5)의 "데이터 모델" 절 참조. 핵심 엔티티: User(OAuth+role+plan) → Notebook → Recording(+topic/purpose/issues) → Transcript/TranscriptSegment/Speaker → Template → Analysis → MindMap, Tag/RecordingTag, SmartCollection, KnowledgeSource(+Tag), QaThread/QaMessage, Subscription/TokenLedgerEntry/UsageEvent, ExternalApiKey, ShareLink/ShareLog.
+
+## AI 연동 설계
+
+메인 LLM은 항상 `src/lib/ai/llmClient.ts`(home-m4-api `/v1/chat`) 경유. Ask Q&A는 `/v1/chat`의 `kb_collections` 자동주입을 **쓰지 않는다** — home-m4-api의 이 경로가 API 키 `allowed_collections` scope 체크를 우회하는 것으로 확인됐기 때문에(`/v1/kb/{coll}/search` 직접 검색만 scope 체크됨), 항상 `docs.voicevault` 컬렉션을 명시적으로 검색한 뒤 결과를 프롬프트에 수동으로 삽입한다. Ollama 모델은 Claude보다 JSON 이탈 가능성이 높으므로 `extractJson.ts`+ajv 검증+1회 재시도를 모든 구조화 출력 경로에 적용한다.
+
+## 화면 구성 (핵심 메뉴)
+
+녹음 업로드/목록, 템플릿 관리, 노트북(폴더), 스마트 컬렉션, 검색, Ask, 지식(외부 소스 추가), 공유, 빌링. 상세 라우트는 위 디렉토리 구조 참조.
+
+## 에이전트 팀
+
+Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다. 5인 팀:
+
+| 역할 | 모델 | 담당 |
+|------|------|------|
+| leader | **Opus** | 요구사항 분석·작업 분배·Agent Vault 이력 큐레이션·최종 보고 |
+| developer | **Opus** | Next.js·Prisma·whisper-service·외부 API 연동 구현 |
+| analyst | **Fable** | WhisperX 파이프라인·템플릿·태그·Obsidian·SmartCollection·과금 모델 설계 |
+| reviewer | **Sonnet** | 아키텍처·보안(OAuth/scope/결제웹훅/ShareLink 엔트로피) 독립 감사 |
+| qa | **Haiku** | 인증게이트·전사·템플릿·지식API·공유 실행 검증 |
+
+자세한 역할은 `.claude/agents/*.md` 참고.
+
+## Phase 로드맵
+
+| Phase | 내용 | 상태 |
+|-------|------|------|
+| 0 | 스캐폴딩(Next.js/Prisma/OAuth+초대코드/llmClient/에이전트팀/whisper-service 스켈레톤) | ✅ |
+| 1 | 업로드+전사(화자분리)+부가정보 입력 | ⬜ |
+| 2 | 템플릿 분석 | ⬜ |
+| 3 | 지식저장소 DB(SmartCollection) | ⬜ |
+| 4 | Obsidian Vault 동기화 | ⬜ |
+| 5 | 외부 지식 주입(KnowledgeSource) | ⬜ |
+| 6 | 지식 API 게이트웨이 | ⬜ |
+| 7 | Ask Q&A | ⬜ |
+| 8 | Mind Map+Export+공유(멀티채널) | ⬜ |
+| 9 | 멀티테넌시 결제 | ⬜ |
+| 10 | 폴리싱·배포 | ⬜ |
+
+## 범위 밖 (1차)
+
+- 카카오 채널 공유(비즈니스 계정·템플릿 사전승인 필요 — 외부 계약 후 재검토)
+- Obsidian vault ↔ DB 양방향 동기화(Dataview/Excalidraw 등 고급 플러그인 연동)
+- PG 실 계약·사업자 등록(사용자 별도 진행)
+
+## 금기 사항
+
+- home-m4-api `/v1/chat`의 `kb_collections` 자동주입 사용 금지 (scope 우회 허점, 위 "AI 연동 설계" 참조)
+- 외부 API(home-m4-api/WhisperX/SMTP/포트원) 직접 호출 금지 — 전용 클라이언트 모듈 경유
+- `ShareLink.token`을 예측 가능한 방식으로 생성 금지
+- API 키·SMTP 자격증명·PG 시크릿 하드코딩 금지 (`.env`만)
+- `.env` 커밋 금지
+
+## 빌드/실행
+
+**중요**: NFS(`.../project/VoiceVault`)는 noexec 마운트라 `node_modules`를 여기서 직접 설치·실행할 수 없다. 실제 설치·실행은 `~/.node-local/voicevault/`에서 하고, NFS 쪽 `src/`가 유일한 편집 대상(source of truth)이다.
+
+```bash
+cp .env.example .env   # 값 입력 후 (NFS 쪽 VoiceVault/ 에 둔다)
+npm run dev             # package.json의 dev 스크립트가 scripts/sync-local.sh로 src/·설정을
+                         # ~/.node-local/voicevault/ 에 rsync한 뒤 그쪽 cwd에서 next dev 실행
+                         # http://localhost:3008
+npm run build            # 동일하게 sync 후 ~/.node-local/voicevault 에서 next build
+npx prisma generate      # 스키마 변경 후 실행 (NFS 루트에서 직접 실행 가능)
+# whisper-service (별도 터미널, 아직 pip install 미검증 — 무거운 의존성)
+cd whisper-service && pip install -r requirements.txt && uvicorn main:app --port 8090
+```
+
+소스를 고친 뒤에는 반드시 `npm run dev`/`npm run build`를 다시 실행해야 node-local 미러에 반영된다(수동 rsync 불필요, 스크립트가 매번 자동 수행). `@workspace/auth-oauth`처럼 심볼릭 링크로 해결되는 `file:` 의존성은 Turbopack이 `turbopack.root` 밖 심볼릭 링크를 거부하는 문제 때문에 절대경로+`.npmrc`의 `install-links=true`로 우회한다(TheThinker와 동일 해법, 상세는 `agent-vault/10-Flow/tasks/task-001-scaffolding.md` 참조).
+
+## Compact instructions
+
+컴팩트 시에는 변경된 파일 경로, Phase 진행 상태, 미해결 결정 사항(특히 결제 PG 선택·카카오 연동 여부)을 우선 보존한다. 상세 탐색 결과·중간 디버깅 출력은 버린다.
+
+---
+
+**현재 상태·다음 작업은 `agent-vault/00-Context/ACTIVE.md` 참조**
+
+## 에이전트 팀 세션 프로토콜
+
+이 CLAUDE.md 로드 및 현재 상태 요약 완료 후, 아래 팀 소집 문구를 자동 출력한다.
+
+```
+---
+🚀 에이전트 팀 소집
+프로젝트: VoiceVault
+팀 구성:
+  - leader     (Opus)   — 요구사항 분석·작업 분배·최종 보고
+  - developer  (Opus)   — Next.js·Prisma·whisper-service·외부 API 연동 구현
+  - analyst    (Fable)  — WhisperX·템플릿·태그·Obsidian·SmartCollection·과금 모델 설계
+  - reviewer   (Sonnet) — 아키텍처·보안 독립 감사
+  - qa         (Haiku)  — 인증·전사·템플릿·지식API·공유 실행 검증
+
+워크플로우: Leader → Analyst → Developer → Reviewer → QA → Leader
+작업 지시 방법:
+  → leader에게 직접 요청하면 팀이 역할별로 분담해서 처리합니다.
+  → 팀 정리 시: "팀 정리해줘" 또는 "Clean up the team"
+---
+```

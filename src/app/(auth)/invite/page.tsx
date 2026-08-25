@@ -1,0 +1,148 @@
+'use client'
+
+/**
+ * /invite — 첫 Google 로그인의 초대코드 확인(StockInvest T-009 `/oauth/invite` 이식).
+ *
+ * 이 화면을 통과하기 전에는 계정이 없다. Google 인증에 성공해도 코드가 틀리면
+ * 아무것도 만들어지지 않는다(`POST /api/auth/complete`가 유일한 생성 지점).
+ * 기존 계정에 소셜을 연결하는 경우에는 이 화면이 나오지 않는다 — 이미 가입된 사람이다.
+ *
+ * 인증 정보는 httpOnly 쿠키라 이 화면이 직접 읽을 수 없다. 표시용 요약만
+ * `GET /api/auth/pending`으로 받아온다.
+ */
+import { useEffect, useRef, useState } from 'react'
+
+interface Pending {
+  email: string
+  inviteRequired: boolean
+}
+
+export default function InvitePage() {
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [inviteCode, setInviteCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const codeRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    let alive = true
+    fetch('/api/auth/pending')
+      .then(async (r) => ({ status: r.status, body: (await r.json().catch(() => ({}))) as { ok?: boolean } & Partial<Pending> }))
+      .then(({ status, body }) => {
+        if (!alive) return
+        if (status !== 200 || !body.ok) {
+          setLoadError('인증 정보가 없거나 만료되었습니다. Google 로그인을 다시 시도해 주세요.')
+          return
+        }
+        setPending(body as Pending)
+      })
+      .catch(() => {
+        if (alive) setLoadError('네트워크 오류 — 다시 시도하세요')
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (pending?.inviteRequired) codeRef.current?.focus()
+  }, [pending])
+
+  const canSubmit = pending !== null && (!pending.inviteRequired || inviteCode.trim().length > 0) && !busy
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!canSubmit || !pending) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/auth/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inviteCode: pending.inviteRequired ? inviteCode : undefined }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; next?: string }
+      if (!res.ok || !data.ok) {
+        setError(data.error ?? `가입하지 못했습니다 (HTTP ${res.status})`)
+        setBusy(false)
+        return
+      }
+      window.location.replace(data.next && data.next !== '/' ? data.next : '/notebooks')
+    } catch {
+      setError('네트워크 오류 — 다시 시도하세요')
+      setBusy(false)
+    }
+  }
+
+  if (loadError !== null) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4">
+        <div role="alert" className="w-full max-w-sm rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {loadError}
+        </div>
+        <a href="/login" className="text-sm text-neutral-500 underline hover:text-neutral-800">
+          로그인으로 돌아가기
+        </a>
+      </main>
+    )
+  }
+
+  return (
+    <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4">
+      <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-neutral-200 bg-white p-8 shadow-sm">
+        <div className="text-center">
+          <h1 className="text-lg font-semibold tracking-tight">초대코드 입력</h1>
+          <p className="mt-1 text-sm text-neutral-500">가입을 마치려면 초대코드가 필요합니다</p>
+        </div>
+
+        {pending && (
+          <div className="rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
+            Google 인증 완료
+            <div className="break-all text-xs text-neutral-400">{pending.email}</div>
+          </div>
+        )}
+
+        <form onSubmit={onSubmit} className="flex flex-col gap-3">
+          {pending?.inviteRequired && (
+            <div className="flex flex-col gap-1">
+              <label htmlFor="invite" className="text-sm font-medium text-neutral-700">
+                초대코드
+              </label>
+              <input
+                id="invite"
+                ref={codeRef}
+                type="text"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder="초대코드를 입력하세요"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'invite-error' : undefined}
+                className="rounded-md border border-neutral-300 px-3 py-2 font-mono text-sm tracking-wider outline-none focus:border-neutral-500"
+              />
+            </div>
+          )}
+
+          <div id="invite-error" role="alert" className="min-h-[1.25rem] text-sm text-red-600">
+            {error ?? ''}
+          </div>
+
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white transition disabled:opacity-50"
+          >
+            {busy ? '가입 처리 중…' : '가입 완료'}
+          </button>
+        </form>
+
+        <a href="/login" className="text-center text-xs text-neutral-400 underline hover:text-neutral-700">
+          취소하고 로그인으로 돌아가기
+        </a>
+      </div>
+    </main>
+  )
+}
