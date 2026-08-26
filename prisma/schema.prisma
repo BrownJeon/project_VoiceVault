@@ -40,6 +40,10 @@ model User {
   tokenLedgerEntries TokenLedgerEntry[]
   usageEvents       UsageEvent[]
   shareLogs         ShareLog[]
+  externalApiKeys   ExternalApiKey[]
+  // task-010 developer 추가 — 결제 주문 원장 역참조(웹훅이 paymentId→userId를 찾을 때는
+  // PaymentOrder.userId로 직접 조회하지만, User 삭제 시 연쇄 삭제를 위해 관계는 필요).
+  paymentOrders     PaymentOrder[]
 
   // MariaDB/InnoDB는 unique 인덱스에서 NULL을 서로 다른 값으로 취급하므로 초대코드 대기
   // 상태(oauthId 미확정)의 여러 행이 이 제약에 걸리지 않는다 — TheThinker task-014에서
@@ -92,6 +96,9 @@ model Recording {
 
   @@index([userId, status])
   @@index([notebookId])
+  // task-004 analyst 산출물3 — 검색 대상(Recording 메타). Analysis.resultJson은 JSON 노이즈
+  // 때문에 v1 제외(실측: summaryText 컬럼 없음, resultJson뿐).
+  @@fulltext([title, topic, purpose, issues])
 }
 
 model Speaker {
@@ -100,6 +107,10 @@ model Speaker {
   /// WhisperX/pyannote 원본 라벨(예: SPEAKER_00).
   label       String
   displayName String?
+  /// task-002 analyst 스펙 산출물2 후처리 — 등장 순서로 고정 10색 팔레트에서 배정(alignSpeakers.ts
+  /// SPEAKER_COLOR_PALETTE). Phase 0 스키마에는 없었던 컬럼 — Phase 1 구현 중 developer가 추가
+  /// (task-002 Developer 진행 기록 참고, developer.md "DB 변경 시 마이그레이션 동반" 권한 범위).
+  colorHex    String?
 
   recording Recording            @relation(fields: [recordingId], references: [id], onDelete: Cascade)
   segments  TranscriptSegment[]
@@ -112,10 +123,19 @@ model Transcript {
   recordingId String   @unique
   fullText    String   @db.LongText
   language    String?
+  /// 파이프라인 진행률(0~100) — task-002 analyst "진행률 모델" 그대로. Transcript 레코드는
+  /// 파이프라인 시작 시점(정규화+분할 직후, fullText는 아직 빈 문자열)에 먼저 생성되고,
+  /// 청크 전사 진행에 따라 이 값만 갱신되다가 정렬 완료 시 fullText와 함께 100으로 확정된다.
+  /// MySQL은 TEXT/LONGTEXT 컬럼에 DEFAULT를 둘 수 없어 fullText 자체엔 기본값을 못 걸지만,
+  /// progressPct(Int)는 가능해 여기 default 0을 둔다.
+  progressPct Int      @default(0)
   createdAt   DateTime @default(now())
 
   recording Recording            @relation(fields: [recordingId], references: [id], onDelete: Cascade)
   segments  TranscriptSegment[]
+
+  // task-004 analyst 산출물3 — 전사 본문 검색 대상.
+  @@fulltext([fullText])
 }
 
 model TranscriptSegment {
@@ -142,6 +162,10 @@ model Template {
   userId         String?
   name           String
   category       String
+  /// task-003 analyst §1-D 제안 — 자동 추천 프롬프트의 templateList 및 템플릿 목록 UI
+  /// 공용(§4). Phase 0 스키마에는 없었던 컬럼 — Phase 2 구현 중 developer가 추가
+  /// (task-002의 Speaker.colorHex와 동일 전례, developer.md "DB 변경 시 마이그레이션 동반").
+  description    String?  @db.Text
   promptTemplate String   @db.Text
   outputSchema   Json
   isSystem       Boolean  @default(false)
@@ -254,6 +278,13 @@ model Subscription {
   /// 포트원 빌링키 참조만 저장 — 카드번호 원본은 저장하지 않는다(계획서 "결제 및 사용량 과금" 절).
   billingKeyRef     String?
   currentPeriodEnd  DateTime?
+  /// task-010 analyst 산출물3 — 사용자 해지 신청(기간 말까지는 계속 이용 가능). true인 동안
+  /// status는 ACTIVE로 유지되고, currentPeriodEnd 경과 시 lazy 전이로 CANCELED가 된다.
+  cancelAtPeriodEnd Boolean   @default(false)
+  /// task-010 analyst 산출물3 — PAST_DUE 진입 시각 + 7일. usageMeter의 effectiveState가
+  /// 이 시점 경과 여부로 PAST_DUE→CANCELED lazy 전이를 판정한다. ACTIVE/NONE/CANCELED
+  /// 상태에서는 의미 없음(null).
+  graceUntil        DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -289,6 +320,45 @@ model UsageEvent {
   @@index([userId, type, createdAt])
 }
 
+// task-010 analyst 산출물3 — 웹훅 멱등성/감사로그 + 결제 주문 원장. 실제 포트원 연동은
+// 보류 상태(PG 미설정)이지만, 웹훅 처리기(`/api/billing/webhook`)와 mock 테스트가 이
+// 두 모델에 의존하므로 이번 라운드에 함께 도입한다(task-010 "범위 안" 1번).
+
+/// 웹훅 수신 감사로그 겸 멱등성 앵커. 서명 검증을 통과한 이벤트만 기록한다
+/// (비인증 요청을 DB에 쌓으면 그 자체가 저장소 DoS 공격면 — 실패는 console 로그만).
+model BillingEvent {
+  id           String   @id @default(cuid())
+  webhookId    String   @unique // Standard Webhooks `webhook-id` 헤더 — 재전송 시 동일 값 → 멱등성 키
+  eventType    String // Transaction.Paid | Transaction.Failed | BillingKey.Issued | ...
+  paymentId    String? // payload data.paymentId = 우리 PaymentOrder.id
+  billingKey   String? // BillingKey.* 이벤트일 때
+  payloadJson  Json // 수신 원문 보존(감사 추적)
+  status       String // PROCESSED | DUPLICATE | IGNORED(미지원 타입) | FAILED(처리 오류)
+  errorMessage String?  @db.Text
+  createdAt    DateTime @default(now())
+
+  @@index([paymentId])
+  @@index([eventType, createdAt])
+}
+
+/// 결제 주문 원장 — 웹훅의 paymentId를 사용자·상품에 역매핑하는 유일한 근거.
+/// id 자체를 포트원 paymentId로 사용한다(결제창 호출 시 전달).
+model PaymentOrder {
+  id        String   @id @default(cuid())
+  userId    String
+  kind      String // TOKEN_PACK | SUB_INIT | SUB_RENEWAL
+  code      String // TOKEN_500 | SUB_BASIC ...
+  amountKrw Int
+  vvtAmount Int? // TOKEN_PACK일 때 지급 VVT
+  status    String   @default("CREATED") // CREATED | PAID | FAILED | CANCELLED
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
 // ─── 대외 지식 API 게이트웨이 ────────────────────────────────────────────────
 
 model ExternalApiKey {
@@ -296,12 +366,50 @@ model ExternalApiKey {
   projectName        String
   /// 평문 키는 발급 시점 응답에만 노출, DB에는 해시만 저장.
   keyHash            String    @unique
+  /// task-007 REV-007 CRITICAL-1 대응 — 발급한 OWNER의 userId(`/api/admin/keys` POST가
+  /// 항상 자기 자신의 session.user.id로 채운다, 클라이언트가 지정 불가). `/v1/knowledge/
+  /// search`·`/v1/knowledge/publish` 양쪽에서 **항상** 강제되는 테넌트 경계 — 대상 데이터는
+  /// 이 값과 같은 userId 소유로 고정되고, `allowedNotebookIds`/`allowedTags`는 그 경계
+  /// "안에서의" 추가 제한으로만 동작한다(둘 다 무제한(null)이어도 이 필드가 있는 한 다른
+  /// 사용자 데이터로는 절대 확장되지 않는다 — REV-007 이전엔 이 필드가 없어 무제한 scope
+  /// 키가 이 배포에 가입한 모든 MEMBER의 데이터를 대상으로 동작하는 결함이 있었다).
+  issuerUserId       String
   allowedNotebookIds Json?
   allowedTags        Json?
   rpm                Int?
   rpd                Int?
+  /// task-007 developer 추가 — 스키마에 read/write 구분 필드가 없어 `/v1/knowledge/publish`의
+  /// "write scope" 요구(task 파일)를 표현할 수 없었다. Speaker.colorHex/Template.description과
+  /// 동일 전례(developer.md "DB 변경 시 마이그레이션 동반" 권한 범위)로 추가. 기본값 false —
+  /// 명시적으로 발급 시 켜야만 게시 가능(default-deny, scope 우회 방지 원칙과 동일 기조).
+  canPublish         Boolean   @default(false)
   createdAt          DateTime  @default(now())
   revokedAt          DateTime?
+
+  issuer User                @relation(fields: [issuerUserId], references: [id], onDelete: Cascade)
+  usages ExternalApiUsage[]
+
+  @@index([issuerUserId])
+}
+
+/// task-007 developer 추가 — MVP rate limit 카운터(Redis 없이 MariaDB로 시작, task 파일
+/// "MVP는 Redis 없이 MariaDB 카운터로 시작" 지시). home-m4-api `ratelimit.py`의 분당/일당
+/// sliding-ish 버킷 사상을 그대로 옮기되, Redis TTL 대신 windowKey(버킷 문자열) 자체로
+/// 시간 구간을 구분한다 — 오래된 행은 주기적 정리(cron 등)가 필요하나 1차 범위 밖.
+model ExternalApiUsage {
+  id         String   @id @default(cuid())
+  apiKeyId   String
+  /// MIN | DAY
+  windowType String
+  /// MIN: "yyyyMMddHHmm", DAY: "yyyyMMdd" (UTC 기준, home-m4-api ratelimit.py와 동일 버킷 형식).
+  windowKey  String
+  count      Int      @default(0)
+  updatedAt  DateTime @updatedAt
+
+  apiKey ExternalApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@unique([apiKeyId, windowType, windowKey])
+  @@index([apiKeyId])
 }
 
 // ─── 지식저장소 — 조건 기반 그룹핑 / 외부 지식 주입 ─────────────────────────────
@@ -310,11 +418,17 @@ model SmartCollection {
   id         String   @id @default(cuid())
   userId     String
   name       String
-  /// {tags?: string[], category?: string, notebookId?: string, dateFrom?, dateTo?, speakerName?}
+  /// {tags?: string[], tagsMode?: "ANY"|"ALL", category?: string, notebookId?: string,
+  /// dateFrom?: "YYYY-MM-DD", dateTo?: "YYYY-MM-DD", speakerName?: string} — task-004 analyst
+  /// 산출물2 스키마 v1. 이질 조건 간 항상 AND, tags 배열 내부만 tagsMode로 ANY/ALL.
   filterJson Json
   createdAt  DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // task-001 Reviewer REV-001 MEDIUM 이슈(userId 인덱스 누락) — "Phase 1 스키마 변경 때 함께
+  // 추가" 권고에 따라 이번 마이그레이션에 포함.
+  @@index([userId])
 }
 
 model KnowledgeSource {
@@ -335,6 +449,10 @@ model KnowledgeSource {
 
   @@index([userId])
   @@index([notebookId])
+  // task-007 developer 추가 — `/v1/knowledge/search`(대외 게이트웨이)가 Recording과 함께
+  // KnowledgeSource 본문도 검색 대상에 포함해야 한다(task 파일 "Recording+KnowledgeSource
+  // 통합 검색"). Recording의 @@fulltext 전례(task-004)와 동일 패턴.
+  @@fulltext([title, content])
 }
 
 model KnowledgeSourceTag {
@@ -361,7 +479,10 @@ model ShareLink {
 
   recording Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
 
+  // task-001 Reviewer REV-001 MEDIUM 이슈(createdBy 인덱스 누락) — 위 SmartCollection과 동일
+  // 근거로 이번 마이그레이션에 포함.
   @@index([recordingId])
+  @@index([createdBy])
 }
 
 model ShareLog {

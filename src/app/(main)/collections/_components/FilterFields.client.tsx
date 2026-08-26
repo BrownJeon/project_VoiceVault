@@ -1,0 +1,190 @@
+'use client'
+
+/**
+ * SmartCollection.filterJson 편집 필드 — `/collections/new`와 `/collections/[id]`가 공유한다.
+ * 키 이름·의미는 task-004 analyst 산출물2 스키마 v1 그대로(`../../../api/collections/_lib/filter.ts`
+ * 와 짝을 이룬다). 라우트 파일이 아니므로 `_components/` 아래 둔다.
+ */
+import { useEffect, useState } from 'react'
+
+export interface FilterFormValue {
+  tagIds: string[]
+  tagsMode: 'ANY' | 'ALL'
+  category: string
+  notebookId: string
+  dateFrom: string
+  dateTo: string
+  speakerName: string
+}
+
+export const EMPTY_FILTER_FORM: FilterFormValue = {
+  tagIds: [],
+  tagsMode: 'ANY',
+  category: '',
+  notebookId: '',
+  dateFrom: '',
+  dateTo: '',
+  speakerName: '',
+}
+
+/** 폼 값 → filterJson(빈 값은 아예 키를 넣지 않는다 — 서버도 동일하게 sanitize하지만
+ *  UI에서 미리 정리해두면 저장된 JSON이 깔끔하다). */
+export function formValueToFilterJson(v: FilterFormValue): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (v.tagIds.length > 0) {
+    out.tags = v.tagIds
+    out.tagsMode = v.tagsMode
+  }
+  if (v.category.trim()) out.category = v.category.trim().toLowerCase()
+  if (v.notebookId) out.notebookId = v.notebookId
+  if (v.dateFrom) out.dateFrom = v.dateFrom
+  if (v.dateTo) out.dateTo = v.dateTo
+  if (v.speakerName.trim()) out.speakerName = v.speakerName.trim()
+  return out
+}
+
+export function filterJsonToFormValue(f: Record<string, unknown> | null | undefined): FilterFormValue {
+  if (!f || typeof f !== 'object') return { ...EMPTY_FILTER_FORM }
+  return {
+    tagIds: Array.isArray(f.tags) ? f.tags.filter((t): t is string => typeof t === 'string') : [],
+    tagsMode: f.tagsMode === 'ALL' ? 'ALL' : 'ANY',
+    category: typeof f.category === 'string' ? f.category : '',
+    notebookId: typeof f.notebookId === 'string' ? f.notebookId : '',
+    dateFrom: typeof f.dateFrom === 'string' ? f.dateFrom : '',
+    dateTo: typeof f.dateTo === 'string' ? f.dateTo : '',
+    speakerName: typeof f.speakerName === 'string' ? f.speakerName : '',
+  }
+}
+
+interface TagOption {
+  id: string
+  name: string
+}
+interface NotebookOption {
+  id: string
+  name: string
+}
+
+export default function FilterFields({ value, onChange }: { value: FilterFormValue; onChange: (v: FilterFormValue) => void }) {
+  const [tags, setTags] = useState<TagOption[]>([])
+  const [notebooks, setNotebooks] = useState<NotebookOption[]>([])
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      const [tagsRes, notebooksRes] = await Promise.all([
+        fetch('/api/tags', { cache: 'no-store' }).then((r) => r.json().catch(() => ({}))),
+        fetch('/api/notebooks', { cache: 'no-store' }).then((r) => r.json().catch(() => ({}))),
+      ])
+      if (cancelled) return
+      if (tagsRes?.ok) setTags(tagsRes.tags ?? [])
+      if (notebooksRes?.ok) setNotebooks(notebooksRes.notebooks ?? [])
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  function toggleTag(id: string) {
+    const next = value.tagIds.includes(id) ? value.tagIds.filter((t) => t !== id) : [...value.tagIds, id]
+    onChange({ ...value, tagIds: next })
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-2">
+        <span className="text-sm font-medium text-neutral-700">태그 (선택, 배열 내부는 ANY/ALL)</span>
+        {tags.length === 0 && <p className="text-xs text-neutral-500">아직 생성된 태그가 없습니다.</p>}
+        <div className="flex flex-wrap gap-2">
+          {tags.map((t) => (
+            <label
+              key={t.id}
+              className={`cursor-pointer rounded-full border px-3 py-1 text-xs ${
+                value.tagIds.includes(t.id) ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-300 text-neutral-700'
+              }`}
+            >
+              <input type="checkbox" className="hidden" checked={value.tagIds.includes(t.id)} onChange={() => toggleTag(t.id)} />
+              {t.name}
+            </label>
+          ))}
+        </div>
+        {value.tagIds.length > 0 && (
+          <div className="flex items-center gap-3 text-xs text-neutral-600">
+            <label className="flex items-center gap-1">
+              <input
+                type="radio"
+                checked={value.tagsMode === 'ANY'}
+                onChange={() => onChange({ ...value, tagsMode: 'ANY' })}
+              />
+              ANY(하나라도 포함)
+            </label>
+            <label className="flex items-center gap-1">
+              <input
+                type="radio"
+                checked={value.tagsMode === 'ALL'}
+                onChange={() => onChange({ ...value, tagsMode: 'ALL' })}
+              />
+              ALL(모두 포함)
+            </label>
+          </div>
+        )}
+      </div>
+
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium text-neutral-700">노트북 (선택)</span>
+        <select
+          className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          value={value.notebookId}
+          onChange={(e) => onChange({ ...value, notebookId: e.target.value })}
+        >
+          <option value="">(전체)</option>
+          {notebooks.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.name}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium text-neutral-700">카테고리 (선택, 예: meeting/lecture/interview/call)</span>
+        <input
+          className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          value={value.category}
+          onChange={(e) => onChange({ ...value, category: e.target.value })}
+        />
+      </label>
+
+      <div className="flex gap-3">
+        <label className="flex flex-1 flex-col gap-1 text-sm">
+          <span className="font-medium text-neutral-700">시작일 (선택)</span>
+          <input
+            type="date"
+            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            value={value.dateFrom}
+            onChange={(e) => onChange({ ...value, dateFrom: e.target.value })}
+          />
+        </label>
+        <label className="flex flex-1 flex-col gap-1 text-sm">
+          <span className="font-medium text-neutral-700">종료일 (선택)</span>
+          <input
+            type="date"
+            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            value={value.dateTo}
+            onChange={(e) => onChange({ ...value, dateTo: e.target.value })}
+          />
+        </label>
+      </div>
+
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium text-neutral-700">화자 이름 (선택, 완전일치)</span>
+        <input
+          className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          value={value.speakerName}
+          onChange={(e) => onChange({ ...value, speakerName: e.target.value })}
+        />
+      </label>
+    </div>
+  )
+}

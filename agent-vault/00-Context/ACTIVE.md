@@ -1,20 +1,48 @@
 ---
 project: VoiceVault
-updated: 2026-08-25
+updated: 2026-08-26
 tags:
   - type/context
 ---
 # 현재 상태
 
-## 지금 상태
-✅ **Phase 0(스캐폴딩) 완료.** Developer → Reviewer(PASS) → QA(Pass) 순환 전부 통과.
+## 🟢 Phase 0~9(결제 구조 설계 범위) 완료 (2026-08-26 21:14)
 
-- 승인된 설계 계획: `/home/brownjeon/.claude/plans/abundant-exploring-eich.md` (v5) — 플라우드노트 벤치마킹 전사·템플릿분석·지식저장소(Obsidian vault) 앱. Google OAuth+초대코드, LLM은 home-m4-api(Claude CLI 아님), 지식 API 게이트웨이로 다른 프로젝트(BJJ 등)와 느슨하게 연계, 결제(포트원)는 후반 Phase.
-- [[task-001-scaffolding]]: Next.js 16+Prisma(22모델)+Google OAuth/초대코드 게이트+home-m4-api LLM 클라이언트+whisper-service 스켈레톤+에이전트팀 5인 구성 전부 완료. NFS noexec+Turbopack 심볼릭 링크 문제는 `~/.node-local/voicevault` 미러+`scripts/sync-local.sh`로 해결(TheThinker와 동일 패턴, 이후 세션은 `npm run dev`/`build`를 NFS 루트에서 그대로 실행하면 됨).
-- **[HIGH, 실행 재현됨, 블로킹 아님]** `POST /api/auth/complete` 초대코드 검증에 시도 횟수 제한 없음 — 실운영 노출 전(Phase 8~10)까지 반드시 처리. 상세는 task-001의 Reviewer/QA 섹션 참조.
-- git 저장소 초기화 + Gitea 원격(`http://192.168.219.154:3000/brownjeon/project_VoiceVault.git`, private) push 완료(2026-08-25, 커밋 `8034cdc`). `.gitignore`에 `/.next`(심볼릭 링크 형태 대비) 추가 반영됨.
+Phase 8 사건(QA 위조 발견·정정, htmlSanitize.ts HIGH 2건 수정)은 [[task-009-phase8-mindmap-export-share]]에 전체 경위 보존. Phase 9는 사용자가 "결제 구조만 먼저 설계, 실 PG 연동은 보류"를 선택해 그 범위로 완료 — 경위는 [[task-010-phase9-billing-structure]].
+
+**Phase 9 요약**: Analyst가 과금 모델(VVT=서버 busy time 배급권, 원가~1~1.5 KRW/액션) 설계 → Developer 구현 → Reviewer 1차 PASS(High1: 웹훅 이중지급 잠금없음/Medium1: customerId 오가정) → 이 세션 관례대로 즉시 수정 지시 → Developer 수정 → Reviewer가 **뮤테이션 테스트**(잠금 코드를 실제로 끄고 켜서 회귀 테스트가 진짜 그 결함을 잡는지 검증)까지 해서 최종 PASS(Critical/High/Medium 0) → QA가 Reviewer 주장도 자체 재현하며 정직하게 검증 → Pass. Leader가 tsc/jest 직접 재실행으로 재확인.
+
+**갖춰진 것**: 과금 스키마(BillingEvent/PaymentOrder/Subscription 상태전이), OWNER 무제한+MEMBER(SUBSCRIPTION 쿼터/TOKEN 잔액 FOR UPDATE) 402 차단, 웹훅 서명검증+리플레이방어+멱등성(이중지급 방지 포함), PG 미설정 시 graceful 동작. 전부 실제 PG 계약 없이 검증 가능한 범위에서 완결.
+
+**이월된 것 — 실 PG 연동 라운드(사용자가 PG 계약·사업자 등록 완료 후 착수)**:
+1. 실제 포트원 SDK 연동·샌드박스 결제 테스트·실 웹훅 수신 확인.
+2. `BillingKey.Issued/Deleted`의 사용자 매핑 방식 확정(TODO — 결제창 호출 시 `PaymentOrder.id`를 커스텀데이터로 전달하는 방식이 유력).
+3. `Transaction.Paid` 수신 시 포트원 REST로 실 결제금액 대조(웹훅 페이로드 금액 불신 원칙, 현재는 인터페이스 주석만).
+4. Subscription 행 자체 잠금 없음(같은 사용자 동시 SUB_INIT/SUB_RENEWAL이라는 좁은 케이스의 상태값 lost-update, 금전손실 아님) — 실연동 전 재검토 권고.
+5. 실제 판매가/플랜 확정(analyst 초안 참고용), 선불 포인트 규제 검토, `/api/billing/{status,checkout}` 라우트, 웰컴 그랜트 실연동, 빌링 UI(Phase 10).
+
+## 🟡 다음 단계 — Phase 10(폴리싱·배포) 또는 사용자 결정 대기
+
+Phase 0~9(구조 설계 범위)가 전부 완료되어 계획서상 남은 건 Phase 10(폴리싱·배포)뿐이다. 다만 아래 블로커들이 실제 배포 전 반드시 해소돼야 하므로, 사용자에게 Phase 10 착수 여부 및 우선순위를 다시 확인할 시점이다(예: 블로커 해소를 먼저 할지, 코드 폴리싱을 먼저 할지, 실 PG 연동을 언제 별도로 진행할지).
+
+## 🟡 알려진 블로커 — DB 인증 플러그인 + home-m4-api 자격증명 + PG/OAuth 실 키
+
+- `.env`의 DATABASE_URL이 NAS가 아닌 로컬을 가리켜 Prisma 런타임 쿼리 전부 실패(Phase 0부터). `AI_API_KEY`도 미설정.
+- Google OAuth 클라이언트, HF_TOKEN(pyannote 라이선스 동의), 실 포트원 키 — 전부 미설정.
+- DB 연결이 정정되면 라이브로 재확인 권고된 항목들: `/shared/[token]` 만료·폐기 실제 HTTP 렌더, 발송빈도 429 실제 HTTP, billing API 3곳의 실제 402 응답.
+
+- 승인된 설계 계획: `/home/brownjeon/.claude/plans/abundant-exploring-eich.md` (v5).
+- git+Gitea push는 Phase 0까지만 반영 — Phase 1~9는 미push.
+
+## 남은 이슈(블로킹 아님, 추적) — 상세는 각 task 파일
+
+- **[HIGH]** numSpeakers 상한 없음(task-002), 초대코드 무차별대입 방어 없음(task-001) — 실제 배포(Phase 10) 전 반드시 해소
+- **[MEDIUM]** fire-and-forget 고아 레코드(task-002), 업로드 크기 상한 없음(task-002), recordings notebookId 소유권 검증 없음(task-006), buildSnippet cross-import(task-007), formatter.ts/schemaValidate.ts ajv 로직 중복(task-009)
+- **[LOW 다수]** task-003/005/007/009/010 참조
 
 ## 다음 작업
-- Phase 1(업로드+전사+화자분리+부가정보 입력) 착수.
-- **사용자 액션 필요**: (1) Google Cloud Console에서 OAuth 클라이언트 발급 → `.env`의 GOOGLE_CLIENT_ID/SECRET 채우기(Owner 계정 e2e 로그인 검증에 필요), (2) home-m4-api API 키 발급(운영자 1회, `HOME-SERVER_CONFIG/docs/ai-api-integration.md` §1), (3) HuggingFace에서 `pyannote/speaker-diarization-3.1` 라이선스 동의(HF_TOKEN 발급 전 필요).
-- Phase 1 스키마 변경 시 SmartCollection/ShareLink.createdBy 인덱스 누락분 함께 추가.
+
+1. **사용자에게 확인**: Phase 10(폴리싱·배포) 착수 여부/우선순위, 또는 위 블로커 해소를 먼저 할지.
+2. 사용자 액션 대기 중(급하지 않으면 Phase 10 설계 등 계속 진행 가능): DB 인증 플러그인 해결, Google OAuth 클라이언트, home-m4-api API 키, HF_TOKEN, 실 포트원 계약, `.base` 파일 실제 Obsidian 확인.
+3. git+Gitea push가 Phase 0 이후 밀려있음 — 사용자가 원하면 Phase 1~9 커밋/푸시 진행.
+4. 배포 전 반드시: 초대코드 무차별대입 방어, numSpeakers 상한 추가(위 HIGH 2건).

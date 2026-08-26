@@ -1,0 +1,198 @@
+'use client'
+
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import FilterFields, { filterJsonToFormValue, formValueToFilterJson, type FilterFormValue } from '../_components/FilterFields.client'
+
+interface CollectionData {
+  id: string
+  name: string
+  filterJson: Record<string, unknown>
+}
+
+interface MatchedRecording {
+  recordingId: string
+  title: string
+  status: string
+  createdAt: string
+  notebook: { id: string; name: string } | null
+}
+
+export default function CollectionDetail({ id }: { id: string }) {
+  const [collection, setCollection] = useState<CollectionData | null>(null)
+  const [name, setName] = useState('')
+  const [filter, setFilter] = useState<FilterFormValue | null>(null)
+  const [recordings, setRecordings] = useState<MatchedRecording[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [recordingsError, setRecordingsError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [deleted, setDeleted] = useState(false)
+  // save() 후 결과 목록 재조회를 트리거하는 용도(값 자체는 안 씀) — RecordingDetail.client.tsx와
+  // 동일 관용구. effect 밖에서 async 함수를 정의해 호출하면 `react-hooks/set-state-in-effect`가
+  // "effect 본문에서 동기 setState"로 오판한다(await 경계를 추적하지 못함).
+  const [recordingsReloadKey, setRecordingsReloadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const res = await fetch(`/api/collections/${id}`, { cache: 'no-store' })
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; collection?: CollectionData; error?: string }
+        if (cancelled) return
+        if (!res.ok || !data.ok || !data.collection) {
+          setError(data.error || '컬렉션을 불러오지 못했습니다')
+          return
+        }
+        setCollection(data.collection)
+        setName(data.collection.name)
+        setFilter(filterJsonToFormValue(data.collection.filterJson))
+      } catch {
+        if (!cancelled) setError('불러오는 중 오류가 발생했습니다')
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [id])
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadRecordings() {
+      setRecordingsError(null)
+      try {
+        const res = await fetch(`/api/collections/${id}/recordings`, { cache: 'no-store' })
+        if (cancelled) return
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; recordings?: MatchedRecording[]; error?: string }
+        if (cancelled) return
+        if (!res.ok || !data.ok || !data.recordings) {
+          setRecordingsError(data.error || '결과를 불러오지 못했습니다')
+          return
+        }
+        setRecordings(data.recordings)
+      } catch {
+        if (!cancelled) setRecordingsError('결과를 불러오는 중 오류가 발생했습니다')
+      }
+    }
+    void loadRecordings()
+    return () => {
+      cancelled = true
+    }
+  }, [id, recordingsReloadKey])
+
+  async function save() {
+    if (!filter) return
+    setSaving(true)
+    setError(null)
+    try {
+      const res = await fetch(`/api/collections/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, filterJson: formValueToFilterJson(filter) }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; collection?: CollectionData; error?: string }
+      if (!res.ok || !data.ok || !data.collection) {
+        setError(data.error || '저장에 실패했습니다')
+        return
+      }
+      setCollection(data.collection)
+      setRecordingsReloadKey((k) => k + 1)
+    } catch {
+      setError('저장 중 오류가 발생했습니다')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!confirm('이 스마트 컬렉션을 삭제하시겠습니까? (녹음 자체는 삭제되지 않습니다)')) return
+    setSaving(true)
+    setError(null)
+    try {
+      const res = await fetch(`/api/collections/${id}`, { method: 'DELETE' })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!res.ok || !data.ok) {
+        setError(data.error || '삭제에 실패했습니다')
+        return
+      }
+      setDeleted(true)
+    } catch {
+      setError('삭제 중 오류가 발생했습니다')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (deleted) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+        <p className="text-sm text-neutral-600">
+          컬렉션이 삭제되었습니다. <Link href="/collections" className="underline">목록으로</Link>
+        </p>
+      </main>
+    )
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+      <h1 className="text-xl font-semibold text-neutral-900">스마트 컬렉션</h1>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {(!collection || !filter) && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+
+      {collection && filter && (
+        <>
+          <div className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium text-neutral-700">이름</span>
+              <input
+                className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </label>
+
+            <FilterFields value={filter} onChange={setFilter} />
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={save}
+                className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                저장
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={remove}
+                className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-600 disabled:opacity-50"
+              >
+                컬렉션 삭제
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-3">
+            <h2 className="text-sm font-semibold text-neutral-900">조건에 매칭되는 녹음 {recordings ? `(${recordings.length})` : ''}</h2>
+            {recordingsError && <p className="text-sm text-red-600">{recordingsError}</p>}
+            {!recordings && !recordingsError && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+            {recordings && recordings.length === 0 && <p className="text-sm text-neutral-500">조건에 맞는 녹음이 없습니다.</p>}
+            <ul className="flex flex-col gap-2">
+              {recordings?.map((r) => (
+                <li key={r.recordingId} className="rounded-lg border border-neutral-200 bg-white p-3">
+                  <Link href={`/recordings/${r.recordingId}`} className="font-medium text-neutral-900 hover:underline">
+                    {r.title}
+                  </Link>
+                  <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">{r.status}</span>
+                  {r.notebook && <span className="ml-2 text-xs text-neutral-500">{r.notebook.name}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+    </main>
+  )
+}

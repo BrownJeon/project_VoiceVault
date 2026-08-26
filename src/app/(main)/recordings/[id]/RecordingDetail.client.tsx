@@ -1,0 +1,170 @@
+'use client'
+
+/**
+ * `/recordings/[id]`의 실제 UI + 진행률 폴링(task-002). status가 UPLOADED/TRANSCRIBING인
+ * 동안 `GET /api/recordings/[id]`를 다시 불러 `transcript.progressPct`를 갱신하다가,
+ * 응답이 TRANSCRIBED/FAILED로 바뀌면 스스로 멈춘다.
+ *
+ * 폴링은 effect 본문 안에서 직접 정의한 async 함수(자기 재예약 `setTimeout` 체인)로
+ * 구현한다 — `useCallback`으로 뽑아 effect가 그 함수를 "호출"하는 형태로 쓰면
+ * `react-hooks/set-state-in-effect`가 "effect 본문에서 동기 setState"로 오판한다
+ * (await 경계를 추적하지 못함). TheThinker `mock-debates/page.tsx`가 동일 문제를 겪고
+ * 정리한 이 프로젝트 표준 관용구를 그대로 따른다.
+ */
+import { useEffect, useState } from 'react'
+import TranscriptViewer, {
+  type TranscriptViewerSegment,
+  type TranscriptViewerSpeaker,
+} from '@/components/recording/TranscriptViewer'
+import ContextForm from '@/components/recording/ContextForm'
+import AnalysisResultPanel, { type AnalysisResultItem } from '@/components/recording/AnalysisResultPanel'
+
+const POLL_MS = 3000
+
+interface RecordingDetailData {
+  id: string
+  title: string
+  status: string
+  durationSec: number | null
+  topic: string | null
+  purpose: string | null
+  issues: string | null
+  speakers: TranscriptViewerSpeaker[]
+  transcript: {
+    id: string
+    fullText: string
+    language: string | null
+    progressPct: number
+    segments: TranscriptViewerSegment[]
+  } | null
+  analyses: AnalysisResultItem[]
+  mindMaps: { id: string; analysisId: string | null; dataJson: unknown }[]
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  UPLOADED: '업로드 완료 — 처리 대기 중',
+  TRANSCRIBING: '전사 진행 중',
+  TRANSCRIBED: '전사 완료',
+  ANALYZING: '분석 중',
+  ANALYZED: '분석 완료',
+  FAILED: '처리 실패',
+}
+
+export default function RecordingDetail({ id }: { id: string }) {
+  const [data, setData] = useState<RecordingDetailData | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+
+    async function tick() {
+      try {
+        const res = await fetch(`/api/recordings/${id}`, { cache: 'no-store' })
+        if (cancelled) return
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean
+          recording?: RecordingDetailData
+          error?: string
+        }
+        if (cancelled) return
+
+        if (!res.ok || !json.ok || !json.recording) {
+          setError(json.error || '녹음 정보를 불러오지 못했습니다')
+          return
+        }
+
+        setError(null)
+        setData(json.recording)
+
+        const stillInProgress = json.recording.status === 'UPLOADED' || json.recording.status === 'TRANSCRIBING'
+        if (stillInProgress && !cancelled) {
+          timer = setTimeout(tick, POLL_MS)
+        }
+      } catch {
+        if (!cancelled) setError('녹음 정보를 불러오는 중 오류가 발생했습니다')
+      }
+    }
+
+    void tick()
+
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
+    // reloadKey는 ContextForm 저장 후 1회 재조회를 트리거하는 용도(값 자체는 안 씀).
+  }, [id, reloadKey])
+
+  if (error) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+        <p className="text-sm text-red-600">{error}</p>
+      </main>
+    )
+  }
+
+  if (!data) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+        <p className="text-sm text-neutral-500">불러오는 중…</p>
+      </main>
+    )
+  }
+
+  const progressPct = data.transcript?.progressPct ?? 0
+  const inProgress = data.status === 'UPLOADED' || data.status === 'TRANSCRIBING'
+  const isTranscribed = data.status !== 'UPLOADED' && data.status !== 'TRANSCRIBING' && data.status !== 'FAILED'
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+      <div>
+        <h1 className="text-xl font-semibold text-neutral-900">{data.title}</h1>
+        <p className="text-sm text-neutral-500">{STATUS_LABEL[data.status] ?? data.status}</p>
+      </div>
+
+      {inProgress && (
+        <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 bg-white p-5">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-100">
+            <div
+              className="h-full rounded-full bg-neutral-900 transition-all"
+              style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
+            />
+          </div>
+          <p className="text-xs text-neutral-500">{progressPct}%</p>
+        </div>
+      )}
+
+      {data.status === 'FAILED' && (
+        <p className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          전사 처리 중 오류가 발생했습니다. 다시 업로드해 주세요.
+        </p>
+      )}
+
+      {isTranscribed && data.transcript && (
+        <>
+          <section className="rounded-lg border border-neutral-200 bg-white p-5">
+            <h2 className="mb-3 text-sm font-semibold text-neutral-900">전사 결과</h2>
+            <TranscriptViewer segments={data.transcript.segments} speakers={data.speakers} />
+          </section>
+
+          <ContextForm
+            recordingId={data.id}
+            initialTopic={data.topic}
+            initialPurpose={data.purpose}
+            initialIssues={data.issues}
+            speakers={data.speakers.map((s) => ({ id: s.id, label: s.label, displayName: s.displayName }))}
+            onSaved={() => setReloadKey((k) => k + 1)}
+          />
+
+          <AnalysisResultPanel
+            recordingId={data.id}
+            analyses={data.analyses}
+            mindMaps={data.mindMaps}
+            onAnalyzed={() => setReloadKey((k) => k + 1)}
+          />
+        </>
+      )}
+    </main>
+  )
+}

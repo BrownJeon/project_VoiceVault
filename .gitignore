@@ -40,3 +40,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# python (whisper-service)
+__pycache__/
+*.pyc
+
+# Obsidian vault — Phase 4 단방향 파생 뷰(DB→vault), noteBuilder/mocBuilder/baseBuilder가
+# 런타임에 자동 생성. 소스 오브 트루스는 DB이므로 커밋하지 않는다.
+/knowledge-vault/

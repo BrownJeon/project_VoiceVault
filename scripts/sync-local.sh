@@ -28,6 +28,9 @@ cp "$PROJECT_ROOT/next.config.ts" "$LOCAL_ROOT/next.config.ts"
 cp "$PROJECT_ROOT/postcss.config.mjs" "$LOCAL_ROOT/postcss.config.mjs"
 cp "$PROJECT_ROOT/eslint.config.mjs" "$LOCAL_ROOT/eslint.config.mjs"
 cp "$PROJECT_ROOT/next-env.d.ts" "$LOCAL_ROOT/next-env.d.ts"
+# task-002에서 jest(+@swc/jest) 도입 — alignSpeakers.ts 단위테스트를 node-local에서
+# 돌리려면 설정 파일도 여기 있어야 한다(다른 루트 설정 파일과 동일 원칙).
+cp "$PROJECT_ROOT/jest.config.js" "$LOCAL_ROOT/jest.config.js"
 
 # package.json/.npmrc은 의존성이 바뀔 때만 갱신하면 되지만(→ `npm install`을 node-local에서
 # 다시 돌려야 함), 매번 복사해도 비용이 작고 드리프트를 원천 차단하므로 함께 갱신한다.

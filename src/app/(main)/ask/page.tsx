@@ -1,0 +1,116 @@
+'use client'
+
+/**
+ * /ask — QaThread 목록. task-008 developer 담당. "새 대화" 클릭 시 즉시
+ * `POST /api/ask/threads`로 빈 스레드를 만들고 `/ask/[threadId]`로 이동한다(search/knowledge
+ * 페이지의 목록+상세 분리 패턴과 동일).
+ *
+ * `GET /api/ask/threads`가 403을 반환하면(OWNER 전용, `threads/route.ts` 상단 주석 참고)
+ * 목록 대신 안내 문구만 보여준다 — MEMBER 계정이 실수로 이 경로에 들어와도 깨진 화면
+ * 대신 명확한 이유를 보게 한다.
+ */
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+
+interface ThreadListItem {
+  id: string
+  title: string | null
+  createdAt: string
+  updatedAt: string
+  lastMessage: { content: string; role: string; createdAt: string } | null
+}
+
+export default function AskPage() {
+  const router = useRouter()
+  const [items, setItems] = useState<ThreadListItem[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [forbidden, setForbidden] = useState(false)
+  const [creating, setCreating] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    async function load() {
+      try {
+        const res = await fetch('/api/ask/threads', { cache: 'no-store' })
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; threads?: ThreadListItem[]; error?: string }
+        if (cancelled) return
+        if (res.status === 403) {
+          setForbidden(true)
+          return
+        }
+        if (!res.ok || !data.ok || !data.threads) {
+          setError(data.error || '목록을 불러오지 못했습니다')
+          return
+        }
+        setItems(data.threads)
+      } catch {
+        if (!cancelled) setError('불러오는 중 오류가 발생했습니다')
+      }
+    }
+    void load()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleCreate() {
+    setCreating(true)
+    try {
+      const res = await fetch('/api/ask/threads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; thread?: { id: string }; error?: string }
+      if (!res.ok || !data.ok || !data.thread) {
+        setError(data.error || '새 대화를 만들지 못했습니다')
+        return
+      }
+      router.push(`/ask/${data.thread.id}`)
+    } catch {
+      setError('새 대화를 만드는 중 오류가 발생했습니다')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  if (forbidden) {
+    return (
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+        <h1 className="text-xl font-semibold text-neutral-900">Ask</h1>
+        <p className="text-sm text-neutral-500">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
+      </main>
+    )
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold text-neutral-900">Ask</h1>
+        <button
+          type="button"
+          onClick={handleCreate}
+          disabled={creating}
+          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        >
+          {creating ? '만드는 중…' : '새 대화'}
+        </button>
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {!items && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {items && items.length === 0 && <p className="text-sm text-neutral-500">아직 대화가 없습니다. &quot;새 대화&quot;로 시작해 보세요.</p>}
+
+      {items && items.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {items.map((t) => (
+            <li key={t.id}>
+              <Link href={`/ask/${t.id}`} className="block rounded-lg border border-neutral-200 bg-white p-4 hover:border-neutral-300">
+                <p className="font-medium text-neutral-900">{t.title || '(제목 없음)'}</p>
+                {t.lastMessage && <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{t.lastMessage.content}</p>}
+                <p className="mt-2 text-xs text-neutral-500">{new Date(t.updatedAt).toLocaleString('ko-KR')}</p>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  )
+}

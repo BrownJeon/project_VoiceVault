@@ -1,0 +1,106 @@
+/**
+ * `/shared/[token]` — task-009 "`/shared/[token]` 페이지는 로그인 불필요"인 공개 열람
+ * 페이지. 이 프로젝트에는 `(main)` 라우트 그룹을 감싸는 인증 레이아웃/미들웨어가 없고
+ * (각 API 라우트가 `auth()`로 개별 게이트) 이 경로도 `(main)`/`(auth)` 그룹 밖의 최상위
+ * 라우트라 애초에 인증 요구 코드가 닿지 않는다 — 접근 제어는 오직 `ShareLink.token` 자체
+ * (추측 불가능) + `revokedAt`/`expiresAt` 검사로만 이루어진다(analyze/route.ts처럼 서버
+ * 컴포넌트가 Prisma를 직접 조회하는 관례를 그대로 따른다 — 별도 공개 API 라우트를 두지
+ * 않는다).
+ */
+import { prisma } from '@/lib/db'
+import MindMapTreeView, { type MindMapTreeNode } from '@/components/analysis/MindMapTreeView'
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+function formatKst(date: Date): string {
+  const kst = new Date(date.getTime() + 9 * 60 * 60 * 1000)
+  return `${kst.getUTCFullYear()}-${pad2(kst.getUTCMonth() + 1)}-${pad2(kst.getUTCDate())} ${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`
+}
+
+/** `Date.now()` 호출을 컴포넌트 렌더 본문 밖으로 뺀다 — react-hooks purity 규칙("렌더
+ *  본문에서 불순 함수 직접 호출 금지")이 서버 컴포넌트 함수 본문 안의 직접 호출도
+ *  플래그하므로, 별도 헬퍼로 분리한다(`ShareDialog.tsx`의 `isExpired`와 동일한 이유). */
+function isPastExpiry(expiresAt: Date | null): boolean {
+  return expiresAt !== null && expiresAt.getTime() <= Date.now()
+}
+
+function UnavailableMessage({ reason }: { reason: string }) {
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-2 px-4 py-20">
+      <p className="text-sm text-neutral-500">{reason}</p>
+    </main>
+  )
+}
+
+export default async function SharedRecordingPage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params
+  if (!token) return <UnavailableMessage reason="잘못된 공유 링크입니다." />
+
+  const shareLink = await prisma.shareLink.findUnique({ where: { token } })
+  if (!shareLink) return <UnavailableMessage reason="존재하지 않는 공유 링크입니다." />
+  // 🔒 revokedAt/expiresAt을 여기서 직접 강제한다 — 이 두 조건이 이 페이지의 유일한
+  // 접근 제어 경계다(developer.md 완료 기준 "revokedAt/expiresAt을 실제로 강제하는지").
+  if (shareLink.revokedAt) return <UnavailableMessage reason="폐기된 공유 링크입니다." />
+  if (isPastExpiry(shareLink.expiresAt)) {
+    return <UnavailableMessage reason="만료된 공유 링크입니다." />
+  }
+
+  const recording = await prisma.recording.findUnique({
+    where: { id: shareLink.recordingId },
+    include: {
+      analyses: {
+        where: { status: 'DONE' },
+        include: { template: { select: { name: true, category: true } } },
+        orderBy: { createdAt: 'desc' },
+      },
+      mindMaps: { orderBy: { createdAt: 'desc' } },
+    },
+  })
+  if (!recording) return <UnavailableMessage reason="공유된 녹음을 찾을 수 없습니다." />
+
+  const mindMapByAnalysisId = new Map(recording.mindMaps.filter((m) => m.analysisId).map((m) => [m.analysisId as string, m]))
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700">
+        공유 링크로 열람 중인 읽기 전용 페이지입니다. 로그인이 필요하지 않습니다.
+      </div>
+
+      <div>
+        <h1 className="text-xl font-semibold text-neutral-900">{recording.title}</h1>
+        <p className="text-sm text-neutral-500">{formatKst(recording.createdAt)}</p>
+      </div>
+
+      {recording.analyses.length === 0 && (
+        <p className="rounded-md border border-neutral-200 bg-white px-4 py-3 text-sm text-neutral-500">
+          아직 완료된 분석 결과가 없습니다.
+        </p>
+      )}
+
+      {recording.analyses.map((a) => {
+        const mindMap = mindMapByAnalysisId.get(a.id)
+        return (
+          <section key={a.id} className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5">
+            <div>
+              <h2 className="text-sm font-semibold text-neutral-900">{a.template.name}</h2>
+              <p className="text-xs text-neutral-500">{formatKst(a.createdAt)}</p>
+            </div>
+
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-neutral-50 p-3 text-xs text-neutral-800">
+              {JSON.stringify(a.resultJson, null, 2)}
+            </pre>
+
+            {mindMap && (
+              <div className="border-t border-neutral-100 pt-3">
+                <h3 className="mb-2 text-xs font-semibold text-neutral-500">마인드맵</h3>
+                <MindMapTreeView node={mindMap.dataJson as unknown as MindMapTreeNode} />
+              </div>
+            )}
+          </section>
+        )
+      })}
+    </main>
+  )
+}

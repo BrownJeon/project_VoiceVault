@@ -70,15 +70,15 @@ Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다.
 | Phase | 내용 | 상태 |
 |-------|------|------|
 | 0 | 스캐폴딩(Next.js/Prisma/OAuth+초대코드/llmClient/에이전트팀/whisper-service 스켈레톤) | ✅ |
-| 1 | 업로드+전사(화자분리)+부가정보 입력 | ⬜ |
-| 2 | 템플릿 분석 | ⬜ |
-| 3 | 지식저장소 DB(SmartCollection) | ⬜ |
-| 4 | Obsidian Vault 동기화 | ⬜ |
-| 5 | 외부 지식 주입(KnowledgeSource) | ⬜ |
-| 6 | 지식 API 게이트웨이 | ⬜ |
-| 7 | Ask Q&A | ⬜ |
-| 8 | Mind Map+Export+공유(멀티채널) | ⬜ |
-| 9 | 멀티테넌시 결제 | ⬜ |
+| 1 | 업로드+전사(화자분리)+부가정보 입력 | ✅ |
+| 2 | 템플릿 분석 | ✅ |
+| 3 | 지식저장소 DB(SmartCollection) | ✅ |
+| 4 | Obsidian Vault 동기화 | ✅ |
+| 5 | 외부 지식 주입(KnowledgeSource) | ✅ |
+| 6 | 지식 API 게이트웨이 | ✅ |
+| 7 | Ask Q&A | ✅ |
+| 8 | Mind Map+Export+공유(멀티채널) | ✅ (도중 QA 위조 발견·정정, htmlSanitize.ts HIGH 2건 수정 후 진짜 QA Pass — task-009 참조) |
+| 9 | 멀티테넌시 결제 — 구조 설계 | ✅ (실 PG 연동은 사용자 PG 계약 완료 후 별도 라운드로 보류, task-010 참조) |
 | 10 | 폴리싱·배포 | ⬜ |
 
 ## 범위 밖 (1차)

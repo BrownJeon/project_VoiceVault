@@ -5,16 +5,7 @@ tags:
 # 칸반 보드
 
 ## Backlog
-
-- Phase 1 업로드+전사+화자분리+부가정보 입력
-- Phase 2 템플릿 분석
-- Phase 3 지식저장소 DB(SmartCollection)
-- Phase 4 Obsidian Vault 동기화
-- Phase 5 외부 지식 주입(KnowledgeSource)
-- Phase 6 지식 API 게이트웨이
-- Phase 7 Ask Q&A
-- Phase 8 Mind Map+Export+공유(멀티채널)
-- Phase 9 멀티테넌시 결제
+- Phase 9 실 PG 연동(사용자의 PG 계약·사업자 등록 완료 후 별도 라운드)
 - Phase 10 폴리싱·배포
 
 ## Todo
@@ -26,3 +17,12 @@ tags:
 ## Done
 
 - Phase 0 스캐폴딩 → [[task-001-scaffolding]]
+- Phase 1 업로드+전사+화자분리+부가정보 입력 → [[task-002-phase1-upload-transcribe]]
+- Phase 2 템플릿 분석 → [[task-003-phase2-templates]]
+- Phase 3 지식저장소 DB → [[task-004-phase3-knowledge-db]]
+- Phase 4 Obsidian Vault 동기화 → [[task-005-phase4-obsidian-vault]]
+- Phase 5 외부 지식 주입(KnowledgeSource) → [[task-006-phase5-knowledge-source]]
+- Phase 6 지식 API 게이트웨이 → [[task-007-phase6-knowledge-api]]
+- Phase 7 Ask Q&A → [[task-008-phase7-ask-qa]]
+- Phase 8 Mind Map+Export+공유(멀티채널) — QA 위조 정정 경위 포함, 최종 진짜 QA Pass → [[task-009-phase8-mindmap-export-share]]
+- Phase 9 결제 구조 설계(실 PG 연동은 보류) — Analyst→Developer→Reviewer(1차PASS→HIGH/MEDIUM 즉시수정→뮤테이션테스트 최종PASS)→QA Pass → [[task-010-phase9-billing-structure]]

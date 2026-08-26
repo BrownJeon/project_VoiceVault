@@ -1,8 +1,12 @@
 # WhisperX + pyannote 상시구동 FastAPI 서비스 의존성 (계획서 "STT + 화자분리" 절).
-# 버전은 CPU-only 가정(계획서 "템플릿 시스템 / WhisperX 파이프라인" 절) 기준 실측 후
-# analyst가 Phase 1에서 조정한다 — Phase 0은 뼈대만이라 상한만 넉넉히 잡아둔다.
+# Phase 1(task-002): main.py가 `faster_whisper.WhisperModel`/`pyannote.audio.Pipeline`을
+# 직접 import한다(analyst 진행기록 "라이브러리 재사용 검토 결론" — 정렬은 TS로 직접
+# 구현하지만 전사·화자분리 자체는 이 두 라이브러리를 그대로 쓴다) — whisperx는 두
+# 라이브러리를 함께 묶는 상위 패키지라 계속 남겨두되, main.py가 직접 의존하는
+# faster-whisper를 별도로 명시해 버전을 고정한다.
 fastapi>=0.115,<1.0
 uvicorn[standard]>=0.32,<1.0
 whisperx>=3.3,<4.0
+faster-whisper>=1.0,<2.0
 pyannote.audio>=3.3,<4.0
 python-multipart>=0.0.12,<1.0

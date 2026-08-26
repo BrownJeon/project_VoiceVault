@@ -1,0 +1,201 @@
+/**
+ * WhisperX+pyannote 전사 파이프라인 오케스트레이션 — task-002 analyst 스펙 그대로:
+ * ffmpeg 16kHz mono WAV 정규화 → 10분 청크 분할 → 청크별 `/transcribe-chunk` 순차 호출
+ * (전역 오프셋 보정, 청크 완료마다 `Transcript.progressPct` 갱신) → 정규화된 전체
+ * 오디오 1회로 `/diarize` 호출 → `alignSpeakers.ts` 정렬 → `Speaker`/`TranscriptSegment`
+ * 저장.
+ *
+ * `POST /api/recordings`가 응답을 반환한 뒤에도 이 함수는 계속 실행된다(await 없이
+ * fire-and-forget 호출, 아래 실행 모델 참고) — 진행률은 `Transcript.progressPct`를
+ * 클라이언트가 폴링해서 본다(`(main)/recordings/[id]` 페이지).
+ *
+ * 실행 모델: 이 프로젝트는 별도 작업 큐가 없는 MVP다. `next start`(pm2, 상시 프로세스)
+ * 위에서 route handler가 응답을 보낸 뒤에도 아직 완료되지 않은 Promise는 계속
+ * 실행된다(서버리스/엣지처럼 응답과 함께 함수가 종료되지 않음) — bjj `voiceAnalysis.js`
+ * `transcribeLongAudio`와 동일한 성격의 장시간 백그라운드 처리 패턴.
+ */
+import { spawn } from 'node:child_process'
+import fs from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { prisma } from '@/lib/db'
+import { transcribeChunk, diarize } from '@/lib/whisper/client'
+import {
+  mergeChunks,
+  alignSpeakers,
+  buildFullText,
+  collectUsedLabels,
+  assignSpeakerColors,
+  type ChunkTranscribeInput,
+} from '@/lib/whisper/alignSpeakers'
+
+/** 청크 길이(초) — analyst 확정값(10분). 총 처리량에 거의 영향 없고 진행률 UX/경계
+ *  아티팩트/재시도 비용의 절충점(analyst 진행기록 "산출물 1" 표 B). */
+const CHUNK_SEC = 600
+
+function runProcess(cmd: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(cmd, args, { timeout: timeoutMs })
+    let stdout = ''
+    let stderr = ''
+    proc.stdout?.on('data', (d) => {
+      stdout += d
+    })
+    proc.stderr?.on('data', (d) => {
+      stderr += d
+    })
+    proc.on('error', (e: NodeJS.ErrnoException) => {
+      reject(new Error(e.code === 'ENOENT' ? `${cmd} 명령이 설치되어 있지 않습니다` : e.message))
+    })
+    proc.on('close', (code, signal) => {
+      if (signal) return reject(new Error(`${cmd} 강제 종료 (signal: ${signal})`))
+      if (code !== 0) return reject(new Error(stderr.trim() || `${cmd} 종료 코드: ${code}`))
+      resolve(stdout)
+    })
+  })
+}
+
+/** 업로드된 원본 파일의 길이(초)를 ffprobe로 측정 — 업로드 API가 `MAX_RECORDING_MIN`
+ *  초과 여부를 무거운 파이프라인 실행 전에 즉시 거부하는 데 쓴다. */
+export async function probeDurationSec(filePath: string): Promise<number> {
+  const out = await runProcess(
+    'ffprobe',
+    ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', filePath],
+    30_000,
+  )
+  const n = Number(out.trim())
+  if (!Number.isFinite(n) || n < 0) throw new Error(`ffprobe duration 파싱 실패: ${out}`)
+  return n
+}
+
+/** 원본 파일 → 16kHz mono WAV 정규화 → 10분 세그먼트 분할. 반환값은 분할된 청크
+ *  파일 경로(인덱스 오름차순). 정규화본(`norm.wav`) 자체가 `/diarize` 입력이 된다. */
+async function normalizeAndSplit(inputPath: string, workDir: string): Promise<{ normPath: string; chunkPaths: string[] }> {
+  const normPath = path.join(workDir, 'norm.wav')
+  // ffmpeg 기본 wav 인코더는 pcm_s16le — whisper-service가 stdlib `wave` 모듈로 길이를
+  // 재는 전제(analyst 스펙엔 명시 안 됐지만 코덱을 암묵 가정하지 않도록 명시).
+  await runProcess('ffmpeg', ['-y', '-i', inputPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', normPath], 20 * 60 * 1000)
+
+  const chunkPattern = path.join(workDir, 'chunk-%03d.wav')
+  await runProcess(
+    'ffmpeg',
+    ['-y', '-i', normPath, '-f', 'segment', '-segment_time', String(CHUNK_SEC), '-c', 'copy', chunkPattern],
+    10 * 60 * 1000,
+  )
+
+  const files = (await fs.readdir(workDir)).filter((f) => f.startsWith('chunk-') && f.endsWith('.wav')).sort()
+  if (files.length === 0) throw new Error('ffmpeg 청크 분할 결과가 비어 있습니다')
+
+  return { normPath, chunkPaths: files.map((f) => path.join(workDir, f)) }
+}
+
+async function updateProgress(transcriptId: string, pct: number): Promise<void> {
+  await prisma.transcript.update({ where: { id: transcriptId }, data: { progressPct: pct } })
+}
+
+export interface RunPipelineOptions {
+  /** 사용자가 업로드 시 화자 수를 정확히 알려줬을 때(analyst "계층 전략" 1순위). */
+  numSpeakers?: number
+  minSpeakers?: number
+  maxSpeakers?: number
+}
+
+/**
+ * Recording 하나의 전사+화자분리 파이프라인 전체를 실행한다. 실패 시 `Recording.status`를
+ * FAILED로 남기고 예외를 다시 던진다(호출부가 로그만 남기고 삼킬지는 호출부 책임).
+ */
+export async function runTranscriptionPipeline(recordingId: string, opts: RunPipelineOptions = {}): Promise<void> {
+  const recording = await prisma.recording.findUniqueOrThrow({ where: { id: recordingId } })
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vv-pipeline-'))
+
+  try {
+    await prisma.recording.update({ where: { id: recordingId }, data: { status: 'TRANSCRIBING' } })
+
+    // Transcript는 진행률 갱신 지점으로 먼저 만든다. fullText는 최종 병합 시점에만
+    // 채워진다 — MySQL은 LONGTEXT 컬럼에 DEFAULT를 걸 수 없어 빈 문자열을 여기서
+    // 명시적으로 넣는다(schema.prisma Transcript.progressPct 주석 참고).
+    const transcript = await prisma.transcript.upsert({
+      where: { recordingId },
+      update: { progressPct: 0, fullText: '' },
+      create: { recordingId, fullText: '', progressPct: 0 },
+    })
+
+    const { normPath, chunkPaths } = await normalizeAndSplit(recording.storagePath, workDir)
+    await updateProgress(transcript.id, 5)
+
+    const chunkResults: ChunkTranscribeInput[] = []
+    let detectedLanguage: string | undefined
+
+    // 순차 처리(analyst "공통 전제" — CPU-only 단일 워커 직렬화와 대칭되는 클라이언트
+    // 측 원칙이기도 하다: 동시에 여러 청크를 보내봐야 whisper-service가 asyncio.Lock으로
+    // 직렬화하므로 이득이 없고, 순차라야 청크0 감지 언어를 청크1..N에 넘길 수 있다).
+    for (let i = 0; i < chunkPaths.length; i++) {
+      const result = await transcribeChunk(chunkPaths[i], i === 0 ? undefined : detectedLanguage)
+      if (i === 0) detectedLanguage = result.language
+      chunkResults.push({ durationSec: result.durationSec, segments: result.segments })
+
+      const pct = 5 + Math.round((75 * (i + 1)) / chunkPaths.length)
+      await updateProgress(transcript.id, pct)
+    }
+
+    const totalDurationSec = chunkResults.reduce((sum, c) => sum + c.durationSec, 0)
+
+    const diarizeResult = await diarize(normPath, {
+      numSpeakers: opts.numSpeakers,
+      minSpeakers: opts.numSpeakers == null ? (opts.minSpeakers ?? 1) : undefined,
+      maxSpeakers: opts.numSpeakers == null ? (opts.maxSpeakers ?? 8) : undefined,
+      durationSec: totalDurationSec,
+    })
+    await updateProgress(transcript.id, 90)
+
+    const merged = mergeChunks(chunkResults)
+    const aligned = alignSpeakers(merged, diarizeResult.turns)
+    const usedLabels = collectUsedLabels(aligned)
+    const speakerAssignments = assignSpeakerColors(usedLabels)
+    const fullText = buildFullText(merged)
+
+    await prisma.$transaction(async (tx) => {
+      const speakerIdByLabel = new Map<string, string>()
+      for (const sa of speakerAssignments) {
+        const speaker = await tx.speaker.upsert({
+          where: { recordingId_label: { recordingId, label: sa.label } },
+          update: { colorHex: sa.colorHex },
+          create: { recordingId, label: sa.label, colorHex: sa.colorHex },
+        })
+        speakerIdByLabel.set(sa.label, speaker.id)
+      }
+
+      // 재시도 등으로 파이프라인이 다시 돌 경우를 대비해 기존 세그먼트를 지우고
+      // 다시 생성한다 — seq/오프셋이 재실행마다 달라질 수 있어 upsert보다 안전.
+      await tx.transcriptSegment.deleteMany({ where: { transcriptId: transcript.id } })
+      if (aligned.length > 0) {
+        await tx.transcriptSegment.createMany({
+          data: aligned.map((seg) => ({
+            transcriptId: transcript.id,
+            speakerId: seg.speakerLabel ? (speakerIdByLabel.get(seg.speakerLabel) ?? null) : null,
+            seq: seg.seq,
+            startSec: seg.startSec,
+            endSec: seg.endSec,
+            text: seg.text,
+          })),
+        })
+      }
+
+      await tx.transcript.update({
+        where: { id: transcript.id },
+        data: { fullText, language: detectedLanguage ?? null, progressPct: 100 },
+      })
+
+      await tx.recording.update({
+        where: { id: recordingId },
+        data: { status: 'TRANSCRIBED', durationSec: Math.round(totalDurationSec) },
+      })
+    })
+  } catch (e) {
+    console.error(`[whisper/pipeline] recording=${recordingId} 파이프라인 실패`, e)
+    await prisma.recording.update({ where: { id: recordingId }, data: { status: 'FAILED' } }).catch(() => {})
+    throw e
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
