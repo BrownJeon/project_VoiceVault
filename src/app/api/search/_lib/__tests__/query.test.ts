@@ -8,7 +8,7 @@
  * 함수들의 반환값을 `$queryRaw` 태그드 템플릿(파라미터 바인딩)에만 넘기므로, 여기서
  * 검증하는 "연산자가 제거/이스케이프된 순수 문자열"이 곧 SQL 계층에서 안전함을 뜻한다.
  */
-import { preprocessQuery, hasShortToken, escapeLikePattern, buildSnippet, FT_MIN_TOKEN_SIZE } from '../query'
+import { preprocessQuery, hasShortToken, escapeLikePattern, FT_MIN_TOKEN_SIZE } from '../query'
 
 describe('preprocessQuery — FULLTEXT BOOLEAN 연산자 제거', () => {
   test('+ - < > ( ) ~ * " @ 는 전부 제거되고 순수 토큰만 남는다', () => {
@@ -90,21 +90,5 @@ describe('hasShortToken — min_token_size 미만 토큰 감지', () => {
   })
 })
 
-describe('buildSnippet — 특수문자 포함 전사에서도 안전하게 스니펫 생성', () => {
-  test('따옴표·퍼센트가 섞인 전사에서도 매치 지점 주변을 정상적으로 잘라낸다', () => {
-    const full = '가격은 "특가 50% 할인"이라고 말했고 그 다음 회의로 넘어갔다.'
-    const snippet = buildSnippet(full, ['회의'], 10)
-    expect(snippet).not.toBeNull()
-    expect(snippet).toContain('회의')
-  })
-
-  test('토큰이 전사에 없으면 앞부분을 잘라 반환한다(예외 없음)', () => {
-    const snippet = buildSnippet('전혀 다른 내용의 전사입니다.', ['존재하지않는토큰'], 10)
-    expect(snippet).not.toBeNull()
-  })
-
-  test('fullText가 null/undefined면 null 반환', () => {
-    expect(buildSnippet(null, ['a'])).toBeNull()
-    expect(buildSnippet(undefined, ['a'])).toBeNull()
-  })
-})
+// buildSnippet 테스트는 `src/lib/search/__tests__/snippet.test.ts`로 이전됨(task-011
+// [MEDIUM] 항목7 — buildSnippet이 `src/lib/search/snippet.ts`로 이동).

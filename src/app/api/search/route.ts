@@ -8,7 +8,8 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { auth } from '@/lib/auth'
-import { buildSnippet, escapeLikePattern, hasShortToken, preprocessQuery } from './_lib/query'
+import { escapeLikePattern, hasShortToken, preprocessQuery } from './_lib/query'
+import { buildSnippet } from '@/lib/search/snippet'
 
 export const dynamic = 'force-dynamic'
 

@@ -8,6 +8,10 @@
  *   `evaluateOAuthCompletion`이 ok를 주기 전에는 `createOAuthUser`를 호출하는 코드
  *   자체가 실행되지 않는다 — 게이트를 우회하는 다른 생성 경로가 없다(StockInvest
  *   T-009 `oauth-complete` 라우트와 동일 구조).
+ *
+ * task-011 [HIGH] 항목2 — 초대코드 검증의 유일한 경로인데 시도 횟수 제한이 없었다.
+ * `completeRateLimit.ts`(IP 기준 인메모리 슬라이딩 윈도우)로 시간당 시도 횟수를 제한한다
+ * (초대코드 로직보다 먼저 체크 — 무차별대입이 게이트 자체에 도달하지 못하게 막는다).
  */
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
@@ -15,6 +19,7 @@ import { setSessionCookie } from '@/lib/session'
 import { getClearPendingCookieOptions, OAUTH_PENDING_COOKIE } from '@/lib/auth/oauth/pending'
 import { evaluateOAuthCompletion } from '@/lib/auth/oauth/complete-gate'
 import { createOAuthUser, findUserByOAuth, maskEmail } from '@/lib/auth/oauth/users'
+import { checkAndRecordCompleteAttempt, clientIpKey } from '@/lib/auth/completeRateLimit'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,6 +30,14 @@ function clearPending(res: NextResponse): NextResponse {
 
 export async function POST(req: NextRequest) {
   try {
+    const rate = checkAndRecordCompleteAttempt(clientIpKey(req.headers))
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: '시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요' },
+        { status: 429 },
+      )
+    }
+
     const body = (await req.json().catch(() => ({}))) as { inviteCode?: unknown }
     const pendingToken = req.cookies.get(OAUTH_PENDING_COOKIE)?.value ?? null
 

@@ -79,8 +79,11 @@ model Recording {
   /// UPLOADED | TRANSCRIBING | TRANSCRIBED | ANALYZING | ANALYZED | FAILED
   status      String   @default("UPLOADED")
   /// 부가정보(전부 선택 입력) — promptBuilder.ts가 값이 있을 때만 "배경 정보" 블록으로 반영.
-  topic       String?
-  purpose     String?
+  /// topic/purpose는 원래 String(VARCHAR 191)이었으나 길이 검증 없이 그대로 저장 시도하는
+  /// context/route.ts가 strict MySQL에서 500을 유발할 수 있어(task-011 [MEDIUM] 항목5)
+  /// 자유 텍스트 의도에 맞게 @db.Text로 전환 — 길이 상한 자체를 없앤다(issues와 동일 컨벤션).
+  topic       String?  @db.Text
+  purpose     String?  @db.Text
   issues      String?  @db.Text
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

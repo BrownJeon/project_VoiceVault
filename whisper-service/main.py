@@ -43,6 +43,14 @@ HF_TOKEN = (os.environ.get("HF_TOKEN") or "").strip() or None
 DEFAULT_MIN_SPEAKERS = 1
 DEFAULT_MAX_SPEAKERS = 8
 
+# task-011 [HIGH] 항목1 — asyncio.Lock 하나로 추론을 전부 직렬화하는 단일 프로세스라,
+# 비정상적으로 큰 num_speakers/min_speakers/max_speakers(오타 포함)가 들어오면 그 한 요청이
+# 다른 모든 사용자의 요청을 전부 블로킹한다. Next.js route.ts가 이미 1~20으로 막지만,
+# 이 서비스는 그걸 신뢰하지 않고 자체 방어한다(developer.md 우선순위2 "클라이언트를
+# 신뢰하지 않는 원칙 — 서버 양쪽 다").
+MIN_SPEAKERS_BOUND = 1
+MAX_SPEAKERS_BOUND = 20
+
 
 class ModelState:
     """전역 싱글턴 모델 핸들 + 추론 직렬화 락."""
@@ -202,6 +210,18 @@ async def transcribe_chunk(
         Path(tmp_path).unlink(missing_ok=True)
 
 
+def _check_speaker_bound(name: str, value: Optional[int]) -> None:
+    """1~20 상한 밖이면 422로 거부(task-011 [HIGH] 항목1 — route.ts 방어와 별개로 이
+    서비스 자신도 방어). 값이 없으면(None) 통과 — 필수 파라미터가 아니다."""
+    if value is None:
+        return
+    if value < MIN_SPEAKERS_BOUND or value > MAX_SPEAKERS_BOUND:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{name}은(는) {MIN_SPEAKERS_BOUND}~{MAX_SPEAKERS_BOUND} 사이여야 합니다",
+        )
+
+
 def _run_diarize(path: str, kwargs: dict) -> list[DiarizeTurnOut]:
     diarization = state.diarization_pipeline(path, **kwargs)
     turns: list[DiarizeTurnOut] = []
@@ -219,6 +239,10 @@ async def diarize(
 ) -> DiarizeResponse:
     if state.diarization_pipeline is None:
         raise HTTPException(status_code=503, detail="diarization model not loaded")
+
+    _check_speaker_bound("num_speakers", num_speakers)
+    _check_speaker_bound("min_speakers", min_speakers)
+    _check_speaker_bound("max_speakers", max_speakers)
 
     tmp_path = await _save_upload(file)
     try:

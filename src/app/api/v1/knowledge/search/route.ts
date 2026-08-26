@@ -32,7 +32,7 @@ import type { NextRequest } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyApiKey } from '@/lib/knowledge-api/apiKey'
 import { itemInScope, notebookInScope, scopeAllows, filterByScope } from '@/lib/knowledge-api/scope'
-import { buildSnippet } from '@/app/api/search/_lib/query'
+import { buildSnippet } from '@/lib/search/snippet'
 
 export const dynamic = 'force-dynamic'
 

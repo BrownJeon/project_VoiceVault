@@ -2,6 +2,10 @@
  * 검색 질의 전처리 + LIKE 폴백 판단 — task-004 analyst 산출물3(agent-vault
  * `task-004-phase3-knowledge-db.md` "산출물 3") 그대로. 순수 함수만 둔다(DB 접근 없음).
  * `src/app/api/search/**` 라우트 전용 헬퍼라 `route.ts` 명명 규칙에 걸리지 않는 `_lib/`에 둔다.
+ *
+ * `buildSnippet`은 이 파일에 있었으나 `/api/v1/knowledge/search`가 cross-import하면서
+ * `_lib/`(라우트 전용) 컨벤션을 위반하게 되어 `src/lib/search/snippet.ts`로 옮겼다
+ * (task-007 Reviewer MEDIUM → task-011 [MEDIUM] 항목7 정리).
  */
 
 /** InnoDB 기본 innodb_ft_min_token_size=3 가정(서버 conf를 전제하지 않는다 — analyst 산출물3
@@ -44,21 +48,4 @@ export function hasShortToken(tokens: string[]): boolean {
 /** LIKE 패턴의 `% _ \` 를 이스케이프해 사용자 입력을 리터럴로 취급한다(`ESCAPE '\\'` 와 짝). */
 export function escapeLikePattern(raw: string): string {
   return raw.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
-}
-
-/** fullText에서 첫 매치 지점 ±radius자 스니펫을 만든다(analyst 산출물3 "앱 레이어" 절). */
-export function buildSnippet(fullText: string | null | undefined, tokens: string[], radius = 60): string | null {
-  if (!fullText) return null
-  const lower = fullText.toLowerCase()
-
-  for (const tok of tokens) {
-    const idx = lower.indexOf(tok.toLowerCase())
-    if (idx < 0) continue
-    const start = Math.max(0, idx - radius)
-    const end = Math.min(fullText.length, idx + tok.length + radius)
-    const body = fullText.slice(start, end).replace(/\s+/g, ' ').trim()
-    return `${start > 0 ? '…' : ''}${body}${end < fullText.length ? '…' : ''}`
-  }
-
-  return fullText.slice(0, radius * 2).replace(/\s+/g, ' ').trim() || null
 }
