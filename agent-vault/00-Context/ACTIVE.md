@@ -53,7 +53,7 @@ ACTIVE.md가 "배포 전 반드시 해소"로 못박았던 HIGH 2건(numSpeakers
 
 ## 📋 Phase 10 남은 것 — 전부 사용자 자격증명/결정/승인 필요 (진짜 개입 지점)
 
-1. **nginx vhost + ufw 규칙 미적용**(task-011 Reviewer 발견, LOW): `ecosystem.config.js`가 Next.js를 `0.0.0.0`에 바인딩하는데 VoiceVault 전용 nginx vhost·ufw 규칙이 아직 없음(다른 9개 형제 프로젝트는 전부 적용됨, X-Real-IP 헤더 설정 포함) — 공유 서버 인프라를 건드리는 작업이라 사용자 확인 후 진행.
+1. ~~**nginx vhost + ufw 규칙 미적용**~~ — **완료(2026-08-27)**. 최종 도메인은 **`voice.미라클펭귄.com`**(사용자가 `voicevault`가 길다고 축약 요청, 최초 배포 후 즉시 변경). career/thinker와 동일 패턴(자체 OAuth라 Authelia 미포함, PUT/PATCH/DELETE 우회 규칙, read timeout 120s)으로 `HOME-SERVER_CONFIG/servers/linux/nginx/sites-available/voice.미라클펭귄.com.conf`에 작성 → 사용자가 직접 `/etc/nginx/sites-available/`+`sites-enabled/` 배포·reload 완료 → `curl` 검증: 502(백엔드 미기동, 정상 — pm2 앱 아직 미기동). ufw/DNS는 기존 정책상 추가 작업 불필요 확인(앱 포트 직접 오픈 안 함, 와일드카드 DNS가 서브도메인 커버). 참고로 조사 중 저장소-실서버 vhost 드리프트 발견(career/thinker/odinue가 실서버엔 있지만 저장소엔 없었음) — 이번 범위 밖이라 미조치.
 2. **실측 기반 튜닝**: DB 블로커 해소 후 실 데이터로만 가능.
 3. **pm2+nginx 실제 배포**: 위 1번과 함께.
 4. 실 PG(포트원) 연동 라운드 — task-010 최종 요약의 "실연동 라운드 체크리스트" 참고.

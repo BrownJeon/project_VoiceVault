@@ -1,6 +1,6 @@
 # VoiceVault
 
-**녹음 전사·템플릿 AI분석·지식저장소 웹앱 — 플라우드노트(Plaud Note) 벤치마킹**
+**녹음 전사·템플릿 AI분석·지식저장소 웹앱 — 플라우드노트(Plaud Note) 벤치마킹 (voice.미라클펭귄.com)**
 
 휴대폰으로 녹음한 파일을 업로드하면 WhisperX+화자분리로 전사하고, 사전에 만들어둔 템플릿으로 AI 분석해 Obsidian vault 기반 지식저장소를 구축한다. 다른 프로젝트(bjj-trainning 등)와는 코드/DB를 직접 결합하지 않고, VoiceVault가 제공하는 지식 API로만 느슨하게 연계한다.
 
