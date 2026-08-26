@@ -79,7 +79,7 @@ Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다.
 | 7 | Ask Q&A | ✅ |
 | 8 | Mind Map+Export+공유(멀티채널) | ✅ (도중 QA 위조 발견·정정, htmlSanitize.ts HIGH 2건 수정 후 진짜 QA Pass — task-009 참조) |
 | 9 | 멀티테넌시 결제 — 구조 설계 | ✅ (실 PG 연동은 사용자 PG 계약 완료 후 별도 라운드로 보류, task-010 참조) |
-| 10 | 폴리싱·배포 | ⬜ |
+| 10 | 폴리싱·배포 | 🚧 (코드 레벨 반응형·에러/빈상태 완료 — task-012. 실측튜닝·pm2+nginx 실배포는 인프라 승인·DB블로커 해소 대기) |
 
 ## 범위 밖 (1차)
 

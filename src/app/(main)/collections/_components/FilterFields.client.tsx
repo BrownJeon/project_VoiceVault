@@ -68,6 +68,10 @@ interface NotebookOption {
 export default function FilterFields({ value, onChange }: { value: FilterFormValue; onChange: (v: FilterFormValue) => void }) {
   const [tags, setTags] = useState<TagOption[]>([])
   const [notebooks, setNotebooks] = useState<NotebookOption[]>([])
+  // task-012 폴리싱 — 마운트 직후(fetch 완료 전) tags가 초기값 []라 "아직 생성된 태그가
+  // 없습니다"가 실제로는 로딩 중일 뿐인데도 잠깐 표시됐다 태그가 도착하면 사라지는 깜빡임이
+  // 있었다. loaded로 "조회 완료 후 진짜로 0건"과 "아직 조회 중"을 구분한다.
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -79,6 +83,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
       if (cancelled) return
       if (tagsRes?.ok) setTags(tagsRes.tags ?? [])
       if (notebooksRes?.ok) setNotebooks(notebooksRes.notebooks ?? [])
+      setLoaded(true)
     }
     void load()
     return () => {
@@ -95,7 +100,8 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <span className="text-sm font-medium text-neutral-700">태그 (선택, 배열 내부는 ANY/ALL)</span>
-        {tags.length === 0 && <p className="text-xs text-neutral-500">아직 생성된 태그가 없습니다.</p>}
+        {!loaded && <p className="text-xs text-neutral-500">태그를 불러오는 중…</p>}
+        {loaded && tags.length === 0 && <p className="text-xs text-neutral-500">아직 생성된 태그가 없습니다.</p>}
         <div className="flex flex-wrap gap-2">
           {tags.map((t) => (
             <label

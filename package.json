@@ -35,6 +35,8 @@
   "devDependencies": {
     "@swc/jest": "0.2.39",
     "@tailwindcss/postcss": "^4",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "16.3.2",
     "@types/jest": "30.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^20",
@@ -43,6 +45,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.2",
     "jest": "30.4.2",
+    "jest-environment-jsdom": "30.4.1",
     "jest-environment-node": "30.4.1",
     "prisma": "^6.0.0",
     "tailwindcss": "^4",

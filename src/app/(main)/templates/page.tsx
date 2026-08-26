@@ -55,8 +55,13 @@ export default function TemplatesPage() {
 
       {error && <p className="text-sm text-red-600">{error}</p>}
       {!templates && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {templates && templates.length === 0 && (
+        <p className="text-sm text-neutral-500">
+          아직 템플릿이 없습니다. &quot;새 템플릿&quot;으로 첫 템플릿을 만들어 보세요.
+        </p>
+      )}
 
-      {templates && (
+      {templates && templates.length > 0 && (
         <ul className="flex flex-col gap-3">
           {templates.map((t) => (
             <li key={t.id} className="rounded-lg border border-neutral-200 bg-white p-4">

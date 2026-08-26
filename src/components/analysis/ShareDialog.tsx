@@ -219,7 +219,7 @@ export default function ShareDialog({
 
           <div className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-neutral-700">채널</span>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <span className="rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
                 이메일
               </span>

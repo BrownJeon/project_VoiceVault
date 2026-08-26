@@ -6,7 +6,10 @@ module.exports = {
   testEnvironment: 'node',
   rootDir: '.',
   roots: ['<rootDir>/src'],
-  testMatch: ['**/__tests__/**/*.test.ts', '**/*.test.ts'],
+  // task-012 — 컴포넌트 렌더링 테스트(RTL)를 위해 .tsx도 매칭 대상에 추가. 기본
+  // testEnvironment는 여전히 'node'이고, .tsx 테스트 파일은 각자
+  // `/** @jest-environment jsdom */` docblock으로 로컬 오버라이드한다(기존 .test.ts는 영향 없음).
+  testMatch: ['**/__tests__/**/*.test.{ts,tsx}', '**/*.test.{ts,tsx}'],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'json'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
@@ -18,6 +21,10 @@ module.exports = {
         jsc: {
           parser: { syntax: 'typescript', tsx: true },
           target: 'es2022',
+          // task-012 — 컴포넌트 테스트(.tsx) 추가로 처음 JSX를 트랜스파일하게 됨. tsconfig.json의
+          // `"jsx": "react-jsx"`(automatic runtime)와 맞춰야 `React is not defined` 없이 동작한다
+          // (기존 .ts 전용 테스트에는 JSX가 없어 이 옵션이 추가돼도 영향 없음).
+          transform: { react: { runtime: 'automatic' } },
         },
       },
     ],

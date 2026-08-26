@@ -43,13 +43,24 @@ ACTIVE.md가 "배포 전 반드시 해소"로 못박았던 HIGH 2건(numSpeakers
 - **[MEDIUM]** fire-and-forget 고아 레코드(task-002), formatter.ts/schemaValidate.ts ajv 로직 중복(task-009)
 - **[LOW 다수]** task-003/005/007/009/010 참조
 
-## 📋 Phase 10 배포 체크리스트 (착수 시 반드시 확인)
+## 🟢 Phase 10 코드 레벨 폴리싱 완료 (2026-08-26 23:19)
 
-1. **nginx vhost + ufw 규칙 미적용**(task-011 Reviewer 발견, LOW): `ecosystem.config.js`가 Next.js를 `0.0.0.0`에 바인딩하는데 VoiceVault 전용 nginx vhost·ufw 규칙이 아직 없음(다른 9개 형제 프로젝트는 전부 적용됨, X-Real-IP 헤더 설정 포함) — 미적용 상태로는 LAN 직결로 초대코드 rate-limit이 우회될 수 있다. `HOME-SERVER_CONFIG` 워크스페이스 표준 패턴 그대로 적용 필요.
-2. 실 PG(포트원) 연동 라운드 — task-010 최종 요약의 "실연동 라운드 체크리스트" 참고.
-3. whisper-service 실제 pip install/모델 기동 검증(HF_TOKEN 준비 후).
+반응형·에러/빈 상태 감사·보강을 완료했다(경위는 [[task-012-phase10-polish]]). 이전 Phase들이 이미 대부분 잘 갖춰놔서 실제 결함은 3건뿐(templates 빈 상태 안내, ShareDialog 모바일 오버플로우, FilterFields 로딩 깜빡임) — 최소 침습으로 수정, 이 프로젝트 최초로 React Testing Library 도입. Reviewer/QA 전부 완전 PASS.
+
+**제품 판단 필요(비차단, Reviewer/QA 공통 의견)**: `/recordings`·`/notebooks` 단독 목록 페이지가 없음 — task-002/004에서 이미 명시적 범위 밖 결정이었지만 "한눈에 훑어볼 화면 부재"가 실사용성 공백일 수 있다는 의견. 사용자가 필요하다고 판단하면 별도 라운드로.
+
+**추가 발견**: `npm audit` 기존 취약점 4건(ajv ReDoS moderate 1, prisma 전이의존 deepmerge-ts stack exhaustion high 3) — 이번 라운드가 만든 문제 아님, 별도 추적 필요.
+
+## 📋 Phase 10 남은 것 — 전부 사용자 자격증명/결정/승인 필요 (진짜 개입 지점)
+
+1. **nginx vhost + ufw 규칙 미적용**(task-011 Reviewer 발견, LOW): `ecosystem.config.js`가 Next.js를 `0.0.0.0`에 바인딩하는데 VoiceVault 전용 nginx vhost·ufw 규칙이 아직 없음(다른 9개 형제 프로젝트는 전부 적용됨, X-Real-IP 헤더 설정 포함) — 공유 서버 인프라를 건드리는 작업이라 사용자 확인 후 진행.
+2. **실측 기반 튜닝**: DB 블로커 해소 후 실 데이터로만 가능.
+3. **pm2+nginx 실제 배포**: 위 1번과 함께.
+4. 실 PG(포트원) 연동 라운드 — task-010 최종 요약의 "실연동 라운드 체크리스트" 참고.
+5. whisper-service 실제 pip install/모델 기동 검증(HF_TOKEN 준비 후).
+6. `npm audit` 기존 취약점 4건 검토(ajv/deepmerge-ts) — 실제 위험도 평가 후 업그레이드 여부 결정.
+7. `/recordings`·`/notebooks` 목록 페이지 신설 여부(제품 판단).
 
 ## 다음 작업
 
-1. **사용자에게 확인**: Phase 10(폴리싱·배포) 착수 여부/우선순위, 또는 아래 블로커 해소를 먼저 할지. (2026-08-26 21:20경 질문했으나 아직 응답 없음 — 그 사이 자격증명 무관한 하드닝 작업을 자체 진행해 완료함)
-2. 사용자 액션 대기 중: DB 인증 플러그인 해결, Google OAuth 클라이언트, home-m4-api API 키, HF_TOKEN, 실 포트원 계약, `.base` 파일 실제 Obsidian 확인.
+**여기가 진짜 사용자 개입이 필요한 지점이다** — 자격증명 없이 가능한 코드 작업은 Phase 0~10(코드 레벨 범위) 전부 소진했다. 위 "Phase 10 남은 것" 7개 항목은 전부 사용자의 자격증명 제공, 인프라 변경 승인, 또는 제품 결정이 필요하다.
