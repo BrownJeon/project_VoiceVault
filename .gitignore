@@ -34,6 +34,9 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# DB 프로비저닝 스크립트 — 평문 비밀번호 포함, 커밋 금지
+scripts/grant-voicevault-user.sql
+
 # vercel
 .vercel
 

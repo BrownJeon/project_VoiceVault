@@ -28,3 +28,4 @@ tags:
 - Phase 9 결제 구조 설계(실 PG 연동은 보류) — Analyst→Developer→Reviewer(1차PASS→HIGH/MEDIUM 즉시수정→뮤테이션테스트 최종PASS)→QA Pass → [[task-010-phase9-billing-structure]]
 - 배포 전 하드닝(numSpeakers상한·초대코드rate-limit 등 HIGH 2건+MEDIUM 5건) — Developer→Reviewer PASS→QA Pass → [[task-011-pre-deploy-hardening]]
 - Phase 10 폴리싱(반응형·에러/빈상태, 코드 레벨) — Developer→Reviewer 완전PASS→QA Pass → [[task-012-phase10-polish]]
+- [긴급] 로그인 후 랜딩 404+네비게이션 부재 수정 — 실제 첫 라이브 로그인에서 발견, Developer→Reviewer 완전PASS→QA Pass, pm2 라이브 재검증 완료 → [[task-013-nav-and-list-pages]]

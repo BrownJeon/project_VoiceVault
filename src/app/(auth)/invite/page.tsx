@@ -11,6 +11,7 @@
  * `GET /api/auth/pending`으로 받아온다.
  */
 import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_NEXT_PATH } from '@/lib/auth/oauth/next-path'
 
 interface Pending {
   email: string
@@ -68,7 +69,9 @@ export default function InvitePage() {
         setBusy(false)
         return
       }
-      window.location.replace(data.next && data.next !== '/' ? data.next : '/notebooks')
+      // task-013 — 이전엔 여기 `/notebooks`가 하드코딩돼 있어 `DEFAULT_NEXT_PATH`를 바꿔도
+      // 신규가입(초대코드) 경로만 따로 갱신이 누락될 수 있었다. 단일 소스로 통일한다.
+      window.location.replace(data.next && data.next !== '/' ? data.next : DEFAULT_NEXT_PATH)
     } catch {
       setError('네트워크 오류 — 다시 시도하세요')
       setBusy(false)
