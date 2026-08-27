@@ -14,12 +14,11 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { buildDeleteConfirmMessage } from '../_lib/deleteConfirm'
-import TranscriptViewer, {
-  type TranscriptViewerSegment,
-  type TranscriptViewerSpeaker,
-} from '@/components/recording/TranscriptViewer'
+import type { TranscriptViewerSpeaker } from '@/components/recording/TranscriptViewer'
+import TranscriptEditor, { type EditableTranscriptSegment } from '@/components/recording/TranscriptEditor'
 import ContextForm from '@/components/recording/ContextForm'
 import AnalysisResultPanel, { type AnalysisResultItem } from '@/components/recording/AnalysisResultPanel'
+import TagPanel from '@/components/recording/TagPanel'
 
 const POLL_MS = 3000
 
@@ -37,7 +36,9 @@ interface RecordingDetailData {
     fullText: string
     language: string | null
     progressPct: number
-    segments: TranscriptViewerSegment[]
+    /** task-015 IMP-002 — 전사 "내용" 수정마다 +1. 분석 stale 판정 기준값. */
+    contentVersion: number
+    segments: EditableTranscriptSegment[]
   } | null
   analyses: AnalysisResultItem[]
   mindMaps: { id: string; analysisId: string | null; dataJson: unknown }[]
@@ -181,11 +182,25 @@ export default function RecordingDetail({ id }: { id: string }) {
         </p>
       )}
 
+      {/* task-015 IMP-005 — 태그 부착·해제는 전사 완료 여부와 무관하게 가능하다(분류는 업로드
+          직후에도 하고 싶은 조작이고, 서버도 상태를 보지 않는다). 자체 상태로 동작하는
+          컴포넌트라 이 화면의 진행률 폴링과 겹치지 않는다. */}
+      <TagPanel recordingId={data.id} />
+
       {isTranscribed && data.transcript && (
         <>
           <section className="rounded-lg border border-neutral-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-semibold text-neutral-900">전사 결과</h2>
-            <TranscriptViewer segments={data.transcript.segments} speakers={data.speakers} />
+            {/* task-015 IMP-002 — 읽기 전용 뷰어 대신 인라인 편집 변형을 쓴다(공유·export 등
+                읽기 전용 경로는 계속 `TranscriptViewer`를 쓴다). 저장 성공 시 상세를 재조회해
+                분석 stale 배지를 갱신한다. */}
+            <TranscriptEditor
+              recordingId={data.id}
+              segments={data.transcript.segments}
+              speakers={data.speakers}
+              analyzing={data.status === 'ANALYZING'}
+              onSaved={() => setReloadKey((k) => k + 1)}
+            />
           </section>
 
           <ContextForm
@@ -201,6 +216,7 @@ export default function RecordingDetail({ id }: { id: string }) {
             recordingId={data.id}
             analyses={data.analyses}
             mindMaps={data.mindMaps}
+            transcriptContentVersion={data.transcript.contentVersion}
             onAnalyzed={() => setReloadKey((k) => k + 1)}
           />
         </>

@@ -103,16 +103,27 @@ async function upsertChunks(sourceType: 'recording' | 'knowledge', sourceId: str
   await upsertItemsInBatches(sourceType, sourceId, items)
 }
 
-/** Analysis가 `DONE`으로 확정된 시점(`api/recordings/[id]/analyze/route.ts`)에 호출.
- *  OWNER 소유가 아니거나 전사가 없으면 조용히 no-op.
+/** Analysis가 `DONE`으로 확정된 시점(`api/recordings/[id]/analyze/route.ts`)과, 전사 세그먼트
+ *  수정·부가정보 수정 시점(`lib/recordings/derivatives.ts`)에 호출된다. OWNER 소유가 아니거나
+ *  전사가 없으면 조용히 no-op.
  *
- *  orphan 청크 정리를 하지 않는다 — 이 프로젝트에는 전사를 재생성·수정하는 경로가 없다
- *  (업로드 파이프라인이 `Transcript`/`TranscriptSegment`를 1회만 만들고, 이후 이 함수가
- *  같은 recordingId로 여러 번 호출돼도(여러 템플릿으로 재분석 등) 입력 세그먼트가 항상
- *  동일해 `chunkRecordingSegments` 결과·청크 수도 항상 동일하다). 따라서 청크 수가 줄어들
- *  가능성 자체가 없어 정리가 불필요하다 — 향후 전사 편집/재전사 기능이 생기면
- *  `syncKnowledgeSourceToKb`와 동일하게 "이전 세그먼트 기준 정확한 청크 수"를 계산해
- *  정리를 추가해야 한다. */
+ *  **orphan 청크 정리를 하지 않는 근거는 "전사를 수정하는 경로가 없다"가 아니다** — task-015
+ *  IMP-002가 그 경로(`PATCH /api/recordings/[id]/segments/[segmentId]`)를 실제로 만들었으므로
+ *  옛 근거("업로드 파이프라인이 1회만 만든다")는 더 이상 성립하지 않는다. 지금도 정리가
+ *  불필요한 **진짜 근거는 청크 경계가 텍스트 내용에 비의존**이라는 실측 성질이다(analyst §1):
+ *  `kbChunk.ts`의 `groupSegmentsIntoWindows`는 flush 여부를 `(seq, startSec, endSec)`으로만
+ *  판단하고 `text` 내용은 보지 않는다. 그리고 수정 범위가 `text`·`speakerId` 둘로 제한돼 있어
+ *  (라우트가 `seq`/`startSec`/`endSec` 수정과 분할·병합·삭제·추가를 400으로 거부) 청크 수·
+ *  경계·point ID(`makeKbPointId(sourceType, sourceId, chunkIndex)`)가 전부 불변이다. 따라서
+ *  삭제 없는 순수 재업서트만으로 KB가 최신 상태로 수렴한다.
+ *
+ *  ⚠️ **수정 범위를 넓히는 순간 이 전제가 깨진다.** 세그먼트 분할·병합·삭제·추가, 시각
+ *  (`startSec`/`endSec`) 수정, 재전사 중 어느 하나라도 허용하면 청크 수가 줄어들 수 있고,
+ *  줄어든 만큼의 이전 chunkIndex point가 Qdrant에 orphan으로 남아 Ask가 **이미 사라진 문장을
+ *  계속 인용**한다. 그 기능을 추가하는 사람은 반드시 이 함수에
+ *  `syncKnowledgeSourceToKb`와 동일한 정리(= "이전 세그먼트 기준 정확한 청크 수"를 계산해
+ *  초과분 point 삭제)를 함께 넣을 것. 위 불변식은
+ *  `lib/ai/__tests__/kbChunkEditInvariant.test.ts`가 대조군까지 두고 고정하고 있다. */
 export async function syncRecordingToKb(recordingId: string): Promise<void> {
   const recording = await prisma.recording.findUnique({
     where: { id: recordingId },

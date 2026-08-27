@@ -29,9 +29,19 @@ DB/OAuth가 없던 지난 세션들은 로그인 후 흐름을 한 번도 실제
 
 **중요 발견 — 이 워크스페이스의 다른 프로젝트도 해당**: home-m4-api `/v1/chat`은 클라이언트가 system 메시지를 첫 번째로 보내지 않으면 **주식분석가 프롬프트(4.8KB, JSON 강제)를 자동 주입**한다. VoiceVault의 5개 LLM 경로(템플릿분석·자동추천·Ask·마인드맵·공유포맷팅)는 전부 자체 system 메시지를 선행 전송해 안전함을 확인했다(system 없는 `call()`은 프로덕션 미사용).
 
+## 🟢 전사(whisper-service) 기동 완료 (2026-08-27)
+
+검증 세션이 "전사 기능이 구현 안 됨"으로 보고했으나 **실제로는 코드 843줄이 전부 완성돼 있었고 실행 환경만 없던 것**이었다(업로드 라우트의 `runTranscriptionPipeline` 연결까지 이미 존재). 조치:
+
+- 전용 venv `~/.node-local/voicevault-whisper/venv`에 `requirements.txt` 설치(**7.4GB** — torch/whisperx/pyannote/faster-whisper). NFS가 noexec은 아니지만 용량·I/O 때문에 node_modules와 같은 관례로 로컬 디스크에 뒀다.
+- `ecosystem.config.js`의 `voicevault-whisper`에 **"배포 시 실측 후 채운다"고 비워둔 venv 경로를 확정 기입**, pm2 등록 + `pm2 save`.
+- 실측 검증: `/health` → `{"status":"ok","whisperLoaded":true,"diarizationLoaded":false}`, `POST /transcribe-chunk`에 실제 wav 투입 → **HTTP 200 / durationSec 정확 / 2.7초**.
+
+**핵심 발견**: `main.py`가 전사 모델과 화자분리 모델을 **각각 별도 try/except로 로딩**하므로 **`HF_TOKEN` 없이도 전사는 정상 동작**한다. 화자분리(pyannote)만 비활성이며, 토큰을 넣고 재기동하면 켜진다.
+
 ## 🟡 아직 안 갖춰진 것
 
-- **whisper-service**: pip install(무거운 ML 의존성)+HF_TOKEN(pyannote 라이선스 동의) 필요 — 전사 기능 자체는 아직 테스트 불가. 웹 UI/DB/OAuth/AI 기능 검토엔 지장 없음.
+- **화자분리(pyannote)**: `HF_TOKEN` 미설정 — 전사는 되지만 "누가 말했는지" 구분이 안 됨. 사용자가 HuggingFace 가입 → `pyannote/speaker-diarization-3.1` 라이선스 동의 → Access Token 발급 필요.
 - **실 PG(포트원) 연동**: [[task-010-phase9-billing-structure]] 참고, 별도 라운드.
 - **npm audit 기존 취약점 4건**(ajv ReDoS moderate 1, prisma 전이의존 deepmerge-ts high 3) — 검토 필요.
 - **자동 복구 등록부**(`HOME-SERVER_CONFIG/servers/linux/autostart/projects.json`)에 VoiceVault 미등록 — 재부팅 시 자동 기동 안 됨(운영 안정화 시 추가 검토).

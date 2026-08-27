@@ -30,7 +30,9 @@ function kst(iso: string): Date {
 
 function analysisInput(templateId: string, resultJson: Record<string, unknown>): RecordingNoteAnalysisInput {
   const tpl = templateFor(templateId)
-  return { templateName: tpl.name, templateCategory: tpl.category, resultJson, outputSchema: tpl.outputSchema }
+  // `staleNotice: null` = "수정 전 전사 기준" 경고 콜아웃 미표시(task-015 REV-015-2R M-3).
+  // 판정은 DB 래퍼가 끝내고 순수 렌더러는 결과만 받으므로, 스냅샷 fixture는 여기서 결론만 준다.
+  return { templateName: tpl.name, templateCategory: tpl.category, resultJson, outputSchema: tpl.outputSchema, staleNotice: null }
 }
 
 // ── 공용 mock 태그 (analyst 산출물7 "공통 mock") ──────────────────────────────

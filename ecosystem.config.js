@@ -27,9 +27,13 @@ module.exports = {
     },
     {
       name: 'voicevault-whisper',
-      // whisper-service는 별도 Python venv를 쓴다 — venv 경로는 배포 시 실측 후 채운다
-      // (Phase 0은 requirements.txt/main.py 뼈대만 있고 아직 venv를 만들지 않았다).
-      script: 'uvicorn',
+      // whisper-service 전용 Python venv (2026-08-27 실측·기동 완료).
+      // NFS는 noexec이 아니지만 node_modules 관례와 동일하게 로컬 디스크에 둔다 —
+      // torch/pyannote 등 의존성이 7.4GB라 NFS에 두면 I/O·백업 부담이 크다.
+      // 설치: ~/.node-local/voicevault-whisper/venv/bin/pip install -r whisper-service/requirements.txt
+      // ⚠️ HF_TOKEN이 비어 있으면 화자분리(pyannote)만 비활성되고 전사는 정상 동작한다
+      //    (main.py가 두 모델을 각각 try/except로 로딩) — /health의 diarizationLoaded로 확인.
+      script: `${process.env.HOME}/.node-local/voicevault-whisper/venv/bin/uvicorn`,
       args: 'main:app --host 127.0.0.1 --port 8090',
       interpreter: 'none',
       cwd: `${__dirname}/whisper-service`,

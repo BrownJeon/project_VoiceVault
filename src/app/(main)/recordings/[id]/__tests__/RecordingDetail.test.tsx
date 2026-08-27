@@ -3,8 +3,10 @@
  * task-015 IMP-001 — `/recordings/[id]` 상세 화면의 삭제 버튼 회귀 테스트.
  * `(main)/recordings/__tests__/page.test.tsx`(목록)와 같은 최소 RTL 패턴을 따른다.
  *
- * 하위 컴포넌트(TranscriptViewer/ContextForm/AnalysisResultPanel)는 이 테스트의 관심사가
- * 아니라 스텁으로 대체한다 — 삭제 버튼·확인 다이얼로그·목록 이동만 고정한다.
+ * 하위 컴포넌트(TranscriptViewer/ContextForm/AnalysisResultPanel/TagPanel)는 이 테스트의
+ * 관심사가 아니라 스텁으로 대체한다 — 삭제 버튼·확인 다이얼로그·목록 이동만 고정한다.
+ * TagPanel(task-015 IMP-005)은 마운트 시 스스로 태그를 조회하므로, 스텁으로 두지 않으면
+ * 아래 "상세 조회 1회뿐" 호출 수 단언이 이 화면의 관심사와 무관하게 깨진다.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
@@ -28,6 +30,11 @@ jest.mock('@/components/recording/ContextForm', () => {
 jest.mock('@/components/recording/AnalysisResultPanel', () => {
   const Stub = () => <div data-testid="analysis-panel" />
   Stub.displayName = 'AnalysisResultPanelStub'
+  return Stub
+})
+jest.mock('@/components/recording/TagPanel', () => {
+  const Stub = () => <div data-testid="tag-panel" />
+  Stub.displayName = 'TagPanelStub'
   return Stub
 })
 
@@ -80,6 +87,14 @@ describe('RecordingDetail — 삭제(task-015 IMP-001)', () => {
     render(<RecordingDetail id="rec-1" />)
 
     expect(await screen.findByRole('button', { name: '삭제' })).toBeInTheDocument()
+  })
+
+  test('태그 패널(task-015 IMP-005)을 상세 화면에 렌더링한다', async () => {
+    mockDetailThenDelete(recordingPayload())
+
+    render(<RecordingDetail id="rec-1" />)
+
+    expect(await screen.findByTestId('tag-panel')).toBeInTheDocument()
   })
 
   test('확인 다이얼로그에서 취소하면 DELETE 요청을 보내지 않는다', async () => {

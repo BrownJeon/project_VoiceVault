@@ -132,6 +132,15 @@ model Transcript {
   /// MySQL은 TEXT/LONGTEXT 컬럼에 DEFAULT를 둘 수 없어 fullText 자체엔 기본값을 못 걸지만,
   /// progressPct(Int)는 가능해 여기 default 0을 둔다.
   progressPct Int      @default(0)
+  /// 전사 "내용"(세그먼트 text·화자 재할당)이 바뀔 때마다 +1 되는 버전 스탬프 — task-015
+  /// IMP-002 analyst §2. `Analysis.transcriptVersion`(분석이 세그먼트를 **읽은 시점**의 값)과
+  /// 비교해 분석의 stale 여부를 판정한다. 타임스탬프 비교(`analysis.updatedAt < 수정시각`)를
+  /// 쓰지 않는 이유: 분석 실행(최대 120s×2) 도중 수정이 끼어들면 분석은 수정 **전** 텍스트
+  /// 기준인데 완료 시각은 더 늦어 fresh로 오판된다. 기존 행은 default 0.
+  ///
+  /// 화자 표시명·부가정보(topic/purpose/issues) 수정은 이 값을 올리지 **않는다**(IMP-002b,
+  /// AC-B3) — 전사 "내용" 변경이 아니므로 재분석 배지를 유발하면 사용자 기대에 어긋난다.
+  contentVersion Int   @default(0)
   createdAt   DateTime @default(now())
 
   recording Recording            @relation(fields: [recordingId], references: [id], onDelete: Cascade)
@@ -150,6 +159,9 @@ model TranscriptSegment {
   startSec     Float
   endSec       Float
   text         String @db.Text
+  /// 사람이 전사를 직접 정정한 시각(task-015 IMP-002 analyst §5) — null이면 STT 원문 그대로.
+  /// 전사 신뢰성 판단에 필요한 "원문 vs 인간 정정본" 구분을 컬럼 하나로 남긴다.
+  editedAt     DateTime?
 
   transcript Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
   speaker    Speaker?   @relation(fields: [speakerId], references: [id], onDelete: SetNull)
@@ -189,6 +201,11 @@ model Analysis {
   /// PENDING | RUNNING | DONE | FAILED
   status      String   @default("PENDING")
   errorMessage String? @db.Text
+  /// 이 분석이 세그먼트를 **읽은 시점**의 `Transcript.contentVersion`(task-015 IMP-002 §2).
+  /// `(transcriptVersion ?? 0) !== transcript.contentVersion`이면 stale — 즉 분석이 수정 전
+  /// 전사를 근거로 만들어졌다는 뜻. 레거시 행은 null이고 `?? 0` 폴백으로 처리하므로 백필
+  /// 마이그레이션이 필요 없다(첫 수정 전에는 전부 fresh, 첫 수정 후에는 전부 stale).
+  transcriptVersion Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

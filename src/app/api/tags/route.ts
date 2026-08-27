@@ -1,5 +1,5 @@
 /**
- * GET /api/tags — 로그인 사용자의 태그 전체 목록.
+ * GET /api/tags — 로그인 사용자의 태그 전체 목록(부착 건수 `_count` 포함).
  * POST /api/tags — 태그 직접 생성(자동 매칭 후보의 "신규 태그 후보" 승인 시에도 이 경로를
  * 재사용한다 — `RecordingTag` 삽입은 항상 사용자 확정 액션에서만, task-004 analyst 산출물1
  * "confidence 게이트 → 행동 매핑").
@@ -16,9 +16,15 @@ export async function GET() {
   const session = await auth()
   if (!session) return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
 
+  // `_count`는 `/tags` 관리 화면(task-015 IMP-005)이 삭제 확인 문구에 파급 범위
+  // ("녹음 N개·지식소스 M개에서 제거됩니다")를 쓰기 위해 함께 내려준다. 두 관계 모두
+  // `onDelete: Cascade`(schema.prisma:238·466)라 태그를 지우면 연결만 끊긴다.
+  // 다른 소비자(`collections/_components/FilterFields.client.tsx`)는 id·name만 읽으므로
+  // 필드 추가는 하위 호환이다.
   const tags = await prisma.tag.findMany({
     where: { userId: session.user.id },
     orderBy: { name: 'asc' },
+    include: { _count: { select: { recordings: true, knowledgeSources: true } } },
   })
 
   return NextResponse.json({ ok: true, tags })

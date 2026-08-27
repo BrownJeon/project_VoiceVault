@@ -24,6 +24,7 @@ import { writeFileIfChanged, writeFileIfAbsent, walkMarkdownFiles } from './fsUt
 import { mocBuilder } from './mocBuilder'
 import { withUserLock } from './userLock'
 import { formatKstFrontmatterDatetime, formatKstHumanDatetime, formatDurationClock, formatSegmentTime } from './kstDate'
+import { analysisTranscriptVersion, isAnalysisStale } from '@/lib/recordings/staleness'
 
 // 날짜 포맷 헬퍼는 `kstDate.ts`로 옮겼다(noteBuilder → mocBuilder 참조가 있어 mocBuilder가
 // 다시 noteBuilder를 import하면 순환 참조가 생기기 때문 — kstDate.ts는 어느 쪽도
@@ -199,6 +200,12 @@ export interface RecordingNoteAnalysisInput {
   templateCategory: string
   resultJson: Record<string, unknown>
   outputSchema: JsonSchemaNode
+  /** task-015 REV-015-2R M-3 — "수정 전 전사 기준" 경고 콜아웃을 그릴지, 그린다면 표시할 두
+   *  버전. **판정은 여기서 하지 않는다** — DB 래퍼(`noteBuilderUnlocked`)가 `isAnalysisStale`로
+   *  결론까지 낸 값을 넘기고 순수 렌더러는 그리기만 한다(렌더러가 DB를 다시 보지 않는다는 이
+   *  파일의 2층 구조 유지 — AC-14의 `selectLatestDoneAnalyses`를 래퍼에 둔 것과 같은 원칙).
+   *  null이면 미표시. */
+  staleNotice: { analysisVersion: number; currentVersion: number } | null
 }
 
 export interface RecordingNoteSegmentInput {
@@ -230,7 +237,8 @@ export interface RecordingNoteInput {
   speakerDisplayNames: string[]
   /** DONE 분석들의 category, 렌더 순서·중복 제거 완료. */
   templateCategories: string[]
-  /** DONE 분석 전부(createdAt asc, id asc), 중복 제거 없음 — 전부 `##` 섹션으로 렌더. */
+  /** 렌더할 DONE 분석(createdAt asc, id asc). task-015 IMP-002로 **templateId당 최신 1건**만
+   *  넘긴다(선별은 `selectLatestDoneAnalyses`, 원래 스펙은 "DONE 전부"였다). */
   analyses: RecordingNoteAnalysisInput[]
   /** 전사 세그먼트(seq asc) — Transcript 없으면 null(→ "## 전사 원문" 섹션 자체 생략). */
   segments: RecordingNoteSegmentInput[] | null
@@ -242,6 +250,57 @@ export interface RecordingNoteInput {
   notebookFolderName: string | null
   /** 이미 선정·정렬(공유 태그 수 desc → createdAt desc → id asc)·5건 상한 적용 완료. */
   relatedRecordings: RecordingNoteRelatedInput[]
+}
+
+// ── 렌더 대상 분석 선별(task-015 IMP-002 analyst §2 "재분석 시 vault 렌더 개정") ──────────
+
+/** `selectLatestDoneAnalyses`가 최신 판정에 실제로 쓰는 필드만. */
+export interface LatestDoneAnalysisCandidate {
+  id: string
+  templateId: string
+  /** 이 분석이 세그먼트를 읽은 시점의 `Transcript.contentVersion`. 레거시 행은 null. */
+  transcriptVersion: number | null
+  createdAt: Date
+}
+
+/** `a`가 `b`보다 "더 최신"이면 음수(정렬하면 앞) — analyst §2 확정 기준
+ *  ① transcriptVersion desc(null=0) ② createdAt desc ③ id 사전순 desc. */
+function compareAnalysisRecency(a: LatestDoneAnalysisCandidate, b: LatestDoneAnalysisCandidate): number {
+  const av = a.transcriptVersion ?? 0
+  const bv = b.transcriptVersion ?? 0
+  if (av !== bv) return bv - av
+  const at = a.createdAt.getTime()
+  const bt = b.createdAt.getTime()
+  if (at !== bt) return bt - at
+  // cuid는 서버 생성이라 항상 상이하므로 여기서 반드시 결판난다(결정적 tie-break).
+  if (a.id === b.id) return 0
+  return a.id < b.id ? 1 : -1
+}
+
+/**
+ * DONE 분석 중 **templateId당 최신 1건**만 남긴다(task-015 IMP-002, [[task-005]] 산출물
+ * 스펙 "DONE 전부 렌더"의 개정 조항).
+ *
+ * **왜 `createdAt`이 아니라 `transcriptVersion`이 1순위인가**: analyze 라우트는 세그먼트를
+ * **읽은 뒤에** Analysis row를 만들고 그 사이에 과금 호출이 끼어 있다(`analyze/route.ts`
+ * findUnique → checkAndCharge → create). 그래서 드물게 "구버전 전사를 먼저 읽었는데 row는
+ * 나중에 생성"되는 역전이 가능한데, 버전을 1순위로 두면 그 race에서도 항상 최신 전사 기준
+ * 분석이 렌더된다. `updatedAt`은 DONE 전이 시점이라(LLM 최대 120s×2) 역전 폭이 더 커서 기각.
+ *
+ * **DB의 Analysis row는 하나도 지우지 않는다** — 렌더에서만 빠질 뿐이라 이력·감사 원본과
+ * `MindMap.analysisId` 참조는 그대로 보존된다(비파괴).
+ *
+ * 반환 순서는 **입력 순서를 그대로 보존**한다(호출측이 넘긴 createdAt asc, id asc) —
+ * info 콜아웃·templateCategories 로직이 기존 정렬을 전제로 하기 때문.
+ */
+export function selectLatestDoneAnalyses<T extends LatestDoneAnalysisCandidate>(analyses: T[]): T[] {
+  const winnerByTemplate = new Map<string, T>()
+  for (const a of analyses) {
+    const current = winnerByTemplate.get(a.templateId)
+    if (!current || compareAnalysisRecency(a, current) < 0) winnerByTemplate.set(a.templateId, a)
+  }
+  const winnerIds = new Set([...winnerByTemplate.values()].map((a) => a.id))
+  return analyses.filter((a) => winnerIds.has(a.id))
 }
 
 // ── 전사 세그먼트 상한(analyst 산출물2 "방어적 상한") ─────────────────────────
@@ -442,6 +501,22 @@ export function selectRelatedRecordings(
 
 function renderAnalysisSection(analysis: RecordingNoteAnalysisInput): string[] {
   const blocks: string[] = [`## ${analysis.templateName}`]
+
+  // task-015 REV-015-2R M-3 — stale 표시가 화면(`AnalysisResultPanel`)에만 있으면, 이 앱의
+  // 주요 소비면인 Obsidian에서 **갱신된 "## 전사 원문" 바로 옆에 구버전 분석이 무표시로**
+  // 실린다(전사 수정은 vault 노트를 즉시 재생성하지만 Analysis는 자동 재실행하지 않기 때문 —
+  // `segments/[segmentId]/route.ts` 파생물 정책). 콜아웃 문법은 이 파일이 이미 쓰는
+  // `> [!info]`/`> [!quote]-` 관례를 그대로 따른다.
+  if (analysis.staleNotice) {
+    const { analysisVersion, currentVersion } = analysis.staleNotice
+    blocks.push(
+      `> [!warning] 수정 전 전사 기준 (분석 v${analysisVersion} → 현재 v${currentVersion})\n` +
+        '> 이 분석 이후 전사가 수정됐습니다. 아래 결과는 **수정 전 전사**에서 나온 것이라 이 노트의\n' +
+        '> "## 전사 원문"과 어긋날 수 있습니다. 최신 전사 기준 결과가 필요하면 앱에서 다시 분석하세요\n' +
+        '> (전사 수정만으로 분석을 자동 재실행하지 않는 것은 LLM 과금·소요시간 때문에 의도된 정책입니다).',
+    )
+  }
+
   const keys = orderedFieldKeys(analysis.outputSchema)
 
   for (const key of keys) {
@@ -752,6 +827,11 @@ async function noteBuilderUnlocked(recordingId: string): Promise<void> {
   if (recording.user.role !== 'OWNER') return
   if (recording.analyses.length === 0) return
 
+  // task-015 IMP-002 — 같은 템플릿으로 재분석하면 이전 분석도 DONE으로 남아 노트에 같은
+  // 섹션이 여러 벌 쌓였다. 전사 수정 후 [다시 분석]이 일상 동작이 되면서 이 누적이 실질
+  // 문제가 되므로 templateId당 최신 1건만 렌더한다(DB row는 보존).
+  const renderedAnalyses = selectLatestDoneAnalyses(recording.analyses)
+
   const userId = recording.userId
 
   const notebooks = await prisma.notebook.findMany({ where: { userId }, select: { id: true, name: true } })
@@ -767,11 +847,22 @@ async function noteBuilderUnlocked(recordingId: string): Promise<void> {
     userTags.push(nsSlug ? `${nsSlug}/${nameSlug}` : nameSlug)
   }
 
-  const analysesInput: RecordingNoteAnalysisInput[] = recording.analyses.map((a) => ({
+  // task-015 REV-015-2R M-3 — stale 판정은 **여기(래퍼)에서** 끝낸다. 순수 렌더러에 DB 값
+  // (`Transcript.contentVersion`)을 흘려보내 렌더러가 판정하게 만들면 렌더러 계약이 커지고
+  // `noteBuilder.test.ts`의 스냅샷 호출부까지 전파된다 — AC-14에서 `selectLatestDoneAnalyses`를
+  // 래퍼에 둔 것과 같은 이유다. `contentVersion`이 null(전사 없음)이면 비교 기준이 없어
+  // 미표시(`isAnalysisStale`의 "판정 불가는 stale 아님" 규칙과 같다).
+  const transcriptContentVersion = recording.transcript?.contentVersion ?? null
+
+  const analysesInput: RecordingNoteAnalysisInput[] = renderedAnalyses.map((a) => ({
     templateName: a.template.name,
     templateCategory: a.template.category,
     resultJson: (a.resultJson ?? {}) as Record<string, unknown>,
     outputSchema: a.template.outputSchema as JsonSchemaNode,
+    staleNotice:
+      transcriptContentVersion != null && isAnalysisStale(a, transcriptContentVersion)
+        ? { analysisVersion: analysisTranscriptVersion(a), currentVersion: transcriptContentVersion }
+        : null,
   }))
 
   const templateCategories: string[] = []
@@ -779,9 +870,11 @@ async function noteBuilderUnlocked(recordingId: string): Promise<void> {
     if (!templateCategories.includes(a.templateCategory)) templateCategories.push(a.templateCategory)
   }
 
-  const updatedAt = recording.analyses.reduce(
+  // 프론트매터 `updated`는 **실제로 렌더된** 분석 기준이어야 한다 — 노트에 더 이상 실리지
+  // 않는 옛 분석의 시각을 남기면 "노트가 갱신된 시점"을 오도한다.
+  const updatedAt = renderedAnalyses.reduce(
     (max, a) => (a.updatedAt.getTime() > max.getTime() ? a.updatedAt : max),
-    recording.analyses[0].updatedAt,
+    renderedAnalyses[0].updatedAt,
   )
 
   const speakerDisplayNames = recording.speakers.map((s) => s.displayName ?? s.label)

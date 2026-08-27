@@ -20,8 +20,7 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { buildAnalysisMessages, buildVars, type JsonSchemaNode } from '@/lib/ai/promptBuilder'
 import { runJsonAnalysis, AnalysisSchemaError } from '@/lib/ai/schemaValidate'
-import { noteBuilder } from '@/lib/vault/noteBuilder'
-import { syncRecordingToKb } from '@/lib/ai/kbSync'
+import { regenerateRecordingDerivatives } from '@/lib/recordings/derivatives'
 import { checkAndCharge, refundCharge } from '@/lib/billing/usageMeter'
 
 export const dynamic = 'force-dynamic'
@@ -76,8 +75,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const charge = await checkAndCharge(session.user.id, 'LLM_ANALYZE')
   if (!charge.allowed) return NextResponse.json(charge.body, { status: charge.status })
 
+  // `transcriptVersion`은 **세그먼트를 읽은 시점**(위 findUnique)의 값을 스탬프한다 —
+  // 이 create 시점의 값을 다시 조회하면 안 된다(task-015 IMP-002 analyst §2·§4-3). LLM 호출은
+  // 최대 120s×2가 걸려서 그 사이에 전사 수정이 커밋될 수 있는데, "읽은 시점" 버전을 남겨야
+  // 완성된 분석이 "수정 전 전사 기준"이라는 사실이 정확히 기록되어 stale로 판정된다.
   const analysis = await prisma.analysis.create({
-    data: { recordingId: recording.id, templateId: template.id, status: 'RUNNING' },
+    data: {
+      recordingId: recording.id,
+      templateId: template.id,
+      status: 'RUNNING',
+      transcriptVersion: recording.transcript.contentVersion,
+    },
   })
   await prisma.recording.update({ where: { id: recording.id }, data: { status: 'ANALYZING' } })
 
@@ -97,16 +105,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     ])
 
     // fire-and-forget — Phase 1 파이프라인(`src/app/api/recordings/route.ts`)과 동일한
-    // 실행 모델. Obsidian vault 동기화는 부가 기능이라 실패해도 Analysis는 DONE으로
-    // 남아야 한다(task-005 "실패해도 Analysis 자체는 정상 완료로 남게").
-    noteBuilder(recording.id).catch((e) => {
-      console.error(`[api/recordings/${id}/analyze] vault 노트 동기화 실패 recording=${recording.id}`, e)
-    })
-
-    // fire-and-forget — task-008 "Analysis 완료 시" KB 업서트 트리거. Ask Q&A는 부가
-    // 기능이라 실패해도 Analysis는 DONE으로 남아야 한다(noteBuilder와 동일 실행 모델).
-    syncRecordingToKb(recording.id).catch((e) => {
-      console.error(`[api/recordings/${id}/analyze] KB 동기화 실패 recording=${recording.id}`, e)
+    // 실행 모델. vault 노트·KB 색인은 부가 기능이라 실패해도 Analysis는 DONE으로 남아야
+    // 한다(task-005 "실패해도 Analysis 자체는 정상 완료로 남게", task-008 동일).
+    //
+    // task-015 IMP-002 — 두 재생성을 각각 호출하던 것을 `regenerateRecordingDerivatives`
+    // 하나로 합쳤다. 전사 수정(IMP-002)·화자명 수정(IMP-002b)이라는 새 트리거가 생기면서
+    // 같은 recordingId에 대한 재생성이 서로 다른 경로에서 겹칠 수 있게 됐고, 그때 늦게
+    // 시작한 쪽이 먼저 끝나 옛 스냅샷을 최종본으로 남기는 것을 `recording-sync:` 락으로
+    // 막는다(analyst §4-4).
+    regenerateRecordingDerivatives(recording.id, `api/recordings/${id}/analyze`).catch((e) => {
+      console.error(`[api/recordings/${id}/analyze] 파생물 재생성 실패 recording=${recording.id}`, e)
     })
 
     return NextResponse.json({ ok: true, analysis: updated, attempts: result.attempts })

@@ -26,6 +26,7 @@ const NAV_LINKS: NavLink[] = [
   { href: '/templates', label: '템플릿' },
   { href: '/notebooks', label: '노트북' },
   { href: '/collections', label: '컬렉션' },
+  { href: '/tags', label: '태그' },
   { href: '/knowledge', label: '지식소스' },
   { href: '/search', label: '검색' },
   { href: '/ask', label: 'Ask' },

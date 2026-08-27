@@ -42,6 +42,8 @@ describe('MainNav', () => {
 
     expect(screen.getByRole('link', { name: '녹음' })).toHaveAttribute('href', '/recordings')
     expect(screen.getByRole('link', { name: '노트북' })).toHaveAttribute('href', '/notebooks')
+    // task-015 IMP-005 — 태그 관리 화면은 다른 화면에서 도달할 경로가 없어 네비게이션이 유일한 진입점이다.
+    expect(screen.getByRole('link', { name: '태그' })).toHaveAttribute('href', '/tags')
     expect(screen.getByText('member@example.com')).toBeInTheDocument()
   })
 })

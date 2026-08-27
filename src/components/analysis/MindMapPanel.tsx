@@ -12,9 +12,13 @@ interface MindMapPanelProps {
   analysisId: string
   /** `/api/recordings/[id]`가 함께 내려주는 기존 마인드맵(있으면 재생성 없이 바로 표시). */
   initialTree: MindMapTreeNode | null
+  /** 원본 Analysis가 "수정 전 전사 기준"이면 true — 마인드맵은 전사를 직접 읽지 않고
+   *  `Analysis.resultJson`만 입력으로 쓰므로(task-015 IMP-002 §1) 자체 버전 컬럼 없이
+   *  연결된 분석의 stale을 그대로 물려받는다. */
+  stale?: boolean
 }
 
-export default function MindMapPanel({ recordingId, analysisId, initialTree }: MindMapPanelProps) {
+export default function MindMapPanel({ recordingId, analysisId, initialTree, stale = false }: MindMapPanelProps) {
   const [tree, setTree] = useState<MindMapTreeNode | null>(initialTree)
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -48,7 +52,14 @@ export default function MindMapPanel({ recordingId, analysisId, initialTree }: M
   return (
     <div className="flex flex-col gap-2 rounded-md border border-neutral-100 bg-neutral-50 p-3">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-neutral-500">마인드맵</h4>
+        <h4 className="text-xs font-semibold text-neutral-500">
+          마인드맵
+          {stale && tree && (
+            <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+              수정 전 전사 기준
+            </span>
+          )}
+        </h4>
         <button
           type="button"
           disabled={generating}
