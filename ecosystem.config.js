@@ -5,6 +5,42 @@
 // node_modules)의 resolve를 거부하는 문제를 `npm run build`에서 실측했다(scripts/
 // sync-local.sh 주석·task-001 Developer 진행 기록 참고). 배포 시 `npm run build`가
 // 이미 node-local을 최신 소스로 동기화해 두므로, pm2는 그 결과물을 그대로 기동한다.
+const fs = require('node:fs')
+const path = require('node:path')
+
+// whisper-service(main.py)는 dotenv를 쓰지 않고 os.environ만 읽는다. Next.js는 cwd의
+// .env를 자동 로드하지만 Python 프로세스는 그렇지 않아서, .env에 HF_TOKEN을 넣어도
+// pm2 프로세스 환경에는 전달되지 않았다(2026-08-27 `pm2 jlist`로 HF_TOKEN=None 실측).
+// 여기서 .env를 직접 읽어 whisper 앱 env로 명시 주입한다 — 토큰 값 자체는 .env에만
+// 존재하고 이 파일에는 남지 않는다(ecosystem.config.js는 커밋 대상).
+function readEnvFile(file) {
+  const out = {}
+  if (!fs.existsSync(file)) return out
+  for (const line of fs.readFileSync(file, 'utf-8').split('\n')) {
+    const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(line)
+    if (!m) continue
+    let v = m[2].trim()
+    if (v.length >= 2 && ((v[0] === '"' && v.endsWith('"')) || (v[0] === "'" && v.endsWith("'")))) {
+      v = v.slice(1, -1)
+    }
+    out[m[1]] = v
+  }
+  return out
+}
+
+// 값이 빈 문자열이면 키 자체를 넘기지 않는다 — main.py는 빈 HF_TOKEN을 None으로
+// 정규화하므로 동작은 같지만, /health의 diarizationLoaded=false 원인을 추적할 때
+// "키가 없다"와 "키가 비었다"를 구분할 수 있게 둔다.
+function pickNonEmpty(src, keys) {
+  const out = {}
+  for (const k of keys) {
+    if (src[k]) out[k] = src[k]
+  }
+  return out
+}
+
+const dotenv = readEnvFile(path.join(__dirname, '.env'))
+
 module.exports = {
   apps: [
     {
@@ -41,6 +77,8 @@ module.exports = {
       autorestart: true,
       watch: false,
       max_memory_restart: '2G',
+      // HF_TOKEN이 채워지면 재기동만으로 화자분리가 켜진다(/health diarizationLoaded).
+      env: pickNonEmpty(dotenv, ['HF_TOKEN', 'DIARIZATION_MODEL']),
       out_file: `${process.env.HOME}/.node-local/voicevault/logs/whisper-out.log`,
       error_file: `${process.env.HOME}/.node-local/voicevault/logs/whisper-err.log`,
       merge_logs: true,

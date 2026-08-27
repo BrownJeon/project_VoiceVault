@@ -10,10 +10,7 @@ tags:
 
 ## Todo
 
-- **[다음] 전 엔티티 수정·삭제(CRUD) 완결성 개선 — IMP-001~007** → [[task-015-crud-completeness]]
-  - 사용자 요구: "전사데이터·템플릿·지식소스 등 모든 항목 수정·삭제 가능해야 함"
-  - HIGH 3건(녹음 삭제 API+UI 신설 / 템플릿 수정·삭제 UI / 지식소스 상세·수정·삭제 UI), MEDIUM 3건, LOW 1건
-  - 착수 조건: 다른 세션 마무리 작업 종료 후
+
 - 라이브 브라우저 E2E 전수 검증(52개 시나리오, 11개 파트) → [[task-014-live-browser-e2e]]
   - **task-015 완료 후 진행**(A안 — 개선된 화면까지 한 번에 검증해 재테스트 중복 제거)
 
@@ -22,6 +19,10 @@ tags:
 ## Review
 
 ## Done
+
+- 화자분리(pyannote) 활성화 — HF_TOKEN 배선·torch2.8 비호환 해결, 실음원 3화자 식별 검증. 업로드 경로 전체 FAILED 결함 동시 해소 → [[task-016-diarization-enable]]
+
+- CRUD 완결성 개선 IMP-001~007 전항목(녹음삭제·템플릿/지식소스/태그/Ask UI·전사수정·로그인딥링크) — Reviewer 2라운드 PASS→QA PASS→배포(0cb14ce) → [[task-015-crud-completeness]]
 
 - Phase 0 스캐폴딩 → [[task-001-scaffolding]]
 - Phase 1 업로드+전사+화자분리+부가정보 입력 → [[task-002-phase1-upload-transcribe]]

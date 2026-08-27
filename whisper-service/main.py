@@ -71,11 +71,52 @@ def _load_whisper_model():
     return WhisperModel(WHISPER_MODEL, device="cpu", compute_type=WHISPER_COMPUTE)
 
 
+# PyTorch 2.6부터 `torch.load`의 weights_only 기본값이 False→True로 바뀌었는데,
+# pyannote 3.4.0 체크포인트는 순수 텐서 외에 아래 4개 클래스를 함께 직렬화해두고 있어
+# 기본 허용목록에 걸린다(2026-08-27 torch 2.8.0+cu128 / pyannote.audio 3.4.0에서
+# `_pickle.UnpicklingError: Weights only load failed` 실측).
+#
+# 해결책으로 `weights_only=False`를 쓰면 체크포인트가 임의 코드를 실행할 수 있게 되므로
+# 채택하지 않는다 — 이 파일들은 매번 외부(HuggingFace)에서 내려받는 것이라 신뢰 경계
+# 밖이다. 대신 실제로 필요한 4개만 명시 허용한다. 전부 코드 실행 능력이 없는 자료형이다:
+#   - TorchVersion   : str 서브클래스(버전 문자열)
+#   - Specifications : dataclass(태스크 메타데이터)
+#   - Problem/Resolution : enum
+# 필요한 목록은 로딩 오류 메시지를 따라 하나씩 추가해가며 실측 확정했다.
+_PYANNOTE_SAFE_GLOBALS = [
+    ("torch.torch_version", "TorchVersion"),
+    ("pyannote.audio.core.task", "Specifications"),
+    ("pyannote.audio.core.task", "Problem"),
+    ("pyannote.audio.core.task", "Resolution"),
+]
+
+
+def _allow_pyannote_safe_globals():
+    """체크포인트 역직렬화에 필요한 클래스만 torch 허용목록에 등록한다.
+
+    pyannote/torch 버전이 올라가 클래스 경로가 바뀌더라도 여기서 죽지 않게 개별로
+    감싼다 — 실제 필요 여부는 어차피 아래 from_pretrained가 판정한다.
+    """
+    import importlib
+
+    import torch
+
+    resolved = []
+    for module_path, name in _PYANNOTE_SAFE_GLOBALS:
+        try:
+            resolved.append(getattr(importlib.import_module(module_path), name))
+        except (ImportError, AttributeError):
+            logger.warning("safe_globals 등록 건너뜀(경로 변경 가능성): %s.%s", module_path, name)
+    if resolved:
+        torch.serialization.add_safe_globals(resolved)
+
+
 def _load_diarization_pipeline():
     from pyannote.audio import Pipeline
 
     if not HF_TOKEN:
         raise RuntimeError("HF_TOKEN이 설정되지 않아 diarization 모델을 로딩할 수 없습니다")
+    _allow_pyannote_safe_globals()
     logger.info("pyannote diarization 파이프라인 로딩 시작: %s", DIARIZATION_MODEL)
     return Pipeline.from_pretrained(DIARIZATION_MODEL, use_auth_token=HF_TOKEN)
 

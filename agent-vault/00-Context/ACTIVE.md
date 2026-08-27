@@ -13,7 +13,7 @@ Phase 0~10(코드 레벨 범위)이 전부 완료된 뒤, 사용자가 직접 �
 - **DB**: NAS MariaDB(`192.168.219.154:3306`)에 `voicevault` DB+계정 신규 프로비저닝 완료(`scripts/grant-voicevault-user.sql`, 이 파일은 평문 비밀번호 포함이라 `.gitignore` 처리됨— 커밋 금지). `prisma db push`로 스키마 반영, `npm run db:seed`로 Owner 계정(`ifries8611@gmail.com`)+시스템 템플릿 6종 시딩 완료.
 - **Google OAuth**: 사용자가 Cloud Console에서 클라이언트 발급, `.env`에 반영 완료. 실제 로그인 성공 확인됨.
 - **nginx**: `voice.미라클펭귄.com`(최초 `voicevault.*`로 만들었다가 사용자 요청으로 축약) vhost 배포 완료, career/thinker와 동일 패턴(자체 OAuth라 Authelia 미포함).
-- **pm2**: `voicevault`(Next.js, 포트 3008) 라이브 기동 중. `voicevault-whisper`는 미기동(pip install/HF_TOKEN 미준비, 아래 참고).
+- **pm2**: `voicevault`(Next.js, 포트 3008) 라이브 기동 중. `voicevault-whisper`(127.0.0.1:8090)도 기동 중 — 전사·화자분리 모두 로딩 완료(`pm2 save` 영속화).
 
 ## 🚨 라이브 첫 로그인에서 발견·수정한 긴급 결함 ([[task-013-nav-and-list-pages]])
 
@@ -37,11 +37,25 @@ DB/OAuth가 없던 지난 세션들은 로그인 후 흐름을 한 번도 실제
 - `ecosystem.config.js`의 `voicevault-whisper`에 **"배포 시 실측 후 채운다"고 비워둔 venv 경로를 확정 기입**, pm2 등록 + `pm2 save`.
 - 실측 검증: `/health` → `{"status":"ok","whisperLoaded":true,"diarizationLoaded":false}`, `POST /transcribe-chunk`에 실제 wav 투입 → **HTTP 200 / durationSec 정확 / 2.7초**.
 
-**핵심 발견**: `main.py`가 전사 모델과 화자분리 모델을 **각각 별도 try/except로 로딩**하므로 **`HF_TOKEN` 없이도 전사는 정상 동작**한다. 화자분리(pyannote)만 비활성이며, 토큰을 넣고 재기동하면 켜진다.
+**핵심 발견**: `main.py`가 전사 모델과 화자분리 모델을 **각각 별도 try/except로 로딩**하므로 서비스는 `HF_TOKEN` 없이도 뜨고 `/transcribe-chunk`도 200을 반환한다. 다만 **사용자 업로드 경로는 그것만으로 동작하지 않았다** — 아래 화자분리 절 참고.
+
+## 🟢 화자분리(pyannote) 활성화 완료 (2026-08-27) — [[task-016-diarization-enable]]
+
+사용자가 HF 토큰을 발급·기입하면서 활성화했다. 과정에서 결함 2건을 해소했다.
+
+1. **토큰이 Python 프로세스에 도달하지 않음**: `main.py`는 dotenv를 쓰지 않는데 pm2 whisper 앱에 `env` 블록이 없었다(`pm2 jlist`로 `HF_TOKEN=None` 실측). `ecosystem.config.js`가 `.env`를 직접 파싱해 `HF_TOKEN`/`DIARIZATION_MODEL`만 주입하도록 수정 — 토큰 값은 `.env`에만 남고 커밋 대상 파일에는 들어가지 않는다.
+2. **torch 2.8 ↔ pyannote 3.4.0 역직렬화 비호환**: PyTorch 2.6부터 `torch.load`의 `weights_only` 기본값이 `True`로 바뀌어 체크포인트 로딩이 거부됐다. `weights_only=False`는 **외부에서 매번 내려받는 파일에 임의 코드 실행 경로를 여는 것**이라 기각하고, 실제 필요한 4개 클래스(`TorchVersion`/`Specifications`/`Problem`/`Resolution` — 전부 str·dataclass·enum)만 `add_safe_globals`로 명시 허용했다.
+
+검증: `/health` `diarizationLoaded:true`, 실제 대화 30초 음원 → **12구간·화자 3명 자동 식별·겹쳐 말하기 검출**(11.1초). 순음 입력은 VAD가 정상 기각(0건)하는 것까지 확인.
+
+### ⚠️ 이 수정 전에는 모든 업로드가 FAILED로 끝났다
+
+`pipeline.ts:143`의 `await diarize(...)`에 try/catch가 없어 503이 그대로 `:194` catch로 가 `status='FAILED'`(`:215`)로 마감된다. 즉 화자분리가 비활성인 동안에는 전사 청크가 아무리 잘 처리돼도 `TranscriptSegment`가 한 건도 저장되지 않았다.
+
+**검증 공백의 교훈**: 오전에 `POST /transcribe-chunk` 200을 근거로 "전사 동작"을 보고했는데, 그것은 엔드포인트 단위 검증이었을 뿐 사용자가 실제로 쓰는 업로드 경로를 증명하지 못했다. 파이프라인 중간 단계를 개별 호출로 검증했다면 **그 단계가 속한 전체 경로의 성공 여부를 따로 확인**해야 한다.
 
 ## 🟡 아직 안 갖춰진 것
 
-- **화자분리(pyannote)**: `HF_TOKEN` 미설정 — 전사는 되지만 "누가 말했는지" 구분이 안 됨. 사용자가 HuggingFace 가입 → `pyannote/speaker-diarization-3.1` 라이선스 동의 → Access Token 발급 필요.
 - **실 PG(포트원) 연동**: [[task-010-phase9-billing-structure]] 참고, 별도 라운드.
 - **npm audit 기존 취약점 4건**(ajv ReDoS moderate 1, prisma 전이의존 deepmerge-ts high 3) — 검토 필요.
 - **자동 복구 등록부**(`HOME-SERVER_CONFIG/servers/linux/autostart/projects.json`)에 VoiceVault 미등록 — 재부팅 시 자동 기동 안 됨(운영 안정화 시 추가 검토).
@@ -54,8 +68,7 @@ DB/OAuth가 없던 지난 세션들은 로그인 후 흐름을 한 번도 실제
 
 ## 다음 작업
 
-0. **[최우선·착수대기] CRUD 완결성 개선 → [[task-015-crud-completeness]]** — 사용자 요구("전사데이터·템플릿·지식소스 등 모든 항목 수정·삭제 가능")에 따라 신설. 사전 코드 조사로 **녹음 삭제는 API조차 없고**, 템플릿·지식소스·태그·Ask스레드는 API만 있고 UI가 없음을 확정. HIGH 3건 포함 IMP-001~007. **다른 세션 마무리 종료 후 이 작업부터 착수**하고, 그 다음 [[task-014-live-browser-e2e]](라이브 브라우저 E2E 52시나리오)로 개선분까지 한 번에 검증한다(A안).
-1. 사용자가 라이브 앱(`https://voice.미라클펭귄.com`)에서 계속 기능 검토 중 — 추가 결함 발견 시 즉시 대응.
-2. AI_API_KEY(home-m4-api) 설정하면 템플릿 분석·Ask Q&A 등 AI 기능도 라이브 테스트 가능해짐.
-3. whisper-service 기동(pip install+HF_TOKEN)은 별도 준비 필요 — 우선순위는 사용자 판단.
-4. git+Gitea push: 이번 라운드(task-013) 아직 미push — 다음에 정리해서 커밋.
+0. **[최우선] 실제 녹음 1건 업로드 → 업로드·전사·화자분리·분석 전체 경로 실측** — 지금까지 이 경로가 끝까지 성공한 적이 한 번도 없다(task-016 참고). 사용자 액션 필요.
+1. **라이브 브라우저 E2E 52시나리오 → [[task-014-live-browser-e2e]]** — task-015(CRUD 완결성) 배포가 끝나 착수 가능. Part 2 업로드 시나리오가 위 0번을 겸한다.
+2. 사용자가 라이브 앱(`https://voice.미라클펭귄.com`)에서 기능 검토 중 — 추가 결함 발견 시 즉시 대응.
+3. `alignSpeakers.ts` 정렬 품질(겹침 구간 배분)은 실제 녹음으로만 판정 가능 — 0번 수행 후 평가.
