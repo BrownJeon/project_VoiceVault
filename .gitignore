@@ -50,4 +50,6 @@ __pycache__/
 
 # Obsidian vault — Phase 4 단방향 파생 뷰(DB→vault), noteBuilder/mocBuilder/baseBuilder가
 # 런타임에 자동 생성. 소스 오브 트루스는 DB이므로 커밋하지 않는다.
+# 2026-08-27 vault를 files/voicevault/knowledge-vault/(저장소 밖)로 이전 — 이 항목은
+# 과거 경로에 파일이 남아있거나 실수로 재생성될 경우를 대비한 잔존 방어선이다.
 /knowledge-vault/

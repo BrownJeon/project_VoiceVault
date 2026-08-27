@@ -13,7 +13,7 @@
 | 인증 | Google OAuth(`shared/auth-oauth` 코어 재사용) + httpOnly 쿠키 세션 + 초대코드 게이트(env `SIGNUP_INVITE_CODE`) |
 | 메인 LLM | home-m4-api `/v1/chat` (Ollama: llama3/llama3.3/glm-4.7-flash) — Claude CLI 구독 미사용 |
 | STT+화자분리 | WhisperX(faster-whisper)+pyannote.audio 3.x, 상시구동 FastAPI(`whisper-service/`, 127.0.0.1:8090) |
-| 지식저장 | MariaDB(운영데이터) + `knowledge-vault/`(Obsidian 마크다운, 단방향 파생 뷰) |
+| 지식저장 | MariaDB(운영데이터) + `files/voicevault/knowledge-vault/`(Obsidian 마크다운, 단방향 파생 뷰) |
 | Ask Q&A 검색 | home-m4-api `/v1/kb/docs.voicevault/search` (Qdrant, bge-m3) |
 | 결제 | 포트원(PortOne)+토스페이먼츠 신모듈 빌링키 |
 | 공유 | `ShareChannel` 추상화(1차 EMAIL만 구현, TELEGRAM/KAKAO는 인터페이스만) |
@@ -24,7 +24,8 @@
 VoiceVault/
 ├── .claude/{settings.json, agents/{leader,developer,analyst,reviewer,qa}.md}
 ├── agent-vault/{00-Context,10-Flow,20-Log,30-Knowledge}
-├── knowledge-vault/          # Obsidian이 여는 vault 루트 (자동 생성, 단방향)
+├── (knowledge-vault는 소스 트리 밖) # → /home/brownjeon/NFS/.../project/files/voicevault/knowledge-vault/
+│                              #   원본 음성(files/voicevault/users/)과 같은 데이터 루트. 2026-08-27 이전
 ├── prisma/{schema.prisma, seed.ts}
 ├── whisper-service/          # WhisperX+pyannote FastAPI (상시구동)
 ├── src/
