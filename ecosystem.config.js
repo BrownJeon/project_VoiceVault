@@ -76,7 +76,14 @@ module.exports = {
       instances: 1,
       autorestart: true,
       watch: false,
-      max_memory_restart: '2G',
+      // 2026-08-27: '2G'는 Phase 0에서 화자분리 로딩 전 기준으로 잡은 값이라, pyannote를
+      // 켜자 대기 상태만으로 1.7GB(상한의 84%)를 쓰고 첫 추론에서 2.28GB로 초과 →
+      // pm2가 요청 처리 도중 프로세스를 죽여 업로드가 FAILED로 끝났다(pm2.log 실측:
+      // current_memory=2275860480 max=2147483648). 누수 감지용 안전망 역할은 유지하되
+      // 정상 추론을 죽이지 않도록 상향한다 — 서버 가용 메모리는 14GB.
+      // ⚠️ 위 2.28GB는 30초 음원 기준이다. 상한(MAX_RECORDING_MIN, 기본 60분)에 가까운
+      //    장시간 녹음의 실제 피크는 아직 미측정 — 첫 장시간 업로드 때 재확인할 것.
+      max_memory_restart: '8G',
       // HF_TOKEN이 채워지면 재기동만으로 화자분리가 켜진다(/health diarizationLoaded).
       env: pickNonEmpty(dotenv, ['HF_TOKEN', 'DIARIZATION_MODEL']),
       out_file: `${process.env.HOME}/.node-local/voicevault/logs/whisper-out.log`,
