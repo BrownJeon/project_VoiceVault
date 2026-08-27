@@ -30,7 +30,15 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const template = await loadAccessible(id, session.user.id)
   if (!template) return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
 
-  return NextResponse.json({ ok: true, template })
+  // task-015 IMP-003 — 상세 화면이 "이 템플릿으로 만든 분석 N건" 경고를 띄우고 삭제
+  // 버튼을 미리 막기 위한 값(`Analysis.templateId`가 onDelete: Restrict라 분석이 하나라도
+  // 있으면 DELETE가 409로 거부된다). 본인 녹음의 분석만 센다 — 시스템 템플릿은 전 사용자
+  // 공용이라 조건 없이 세면 타 사용자의 사용량이 노출된다(테넌트 경계 유지).
+  const analysesCount = await prisma.analysis.count({
+    where: { templateId: id, recording: { userId: session.user.id } },
+  })
+
+  return NextResponse.json({ ok: true, template, analysesCount })
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

@@ -8,6 +8,10 @@
  * `GET /api/ask/threads`가 403을 반환하면(OWNER 전용, `threads/route.ts` 상단 주석 참고)
  * 목록 대신 안내 문구만 보여준다 — MEMBER 계정이 실수로 이 경로에 들어와도 깨진 화면
  * 대신 명확한 이유를 보게 한다.
+ *
+ * task-015 IMP-006 — 스레드 삭제 UI. `DELETE /api/ask/threads/[threadId]`는 이미 있었으나
+ * 화면에 호출 수단이 없었다. 소유권 검증(threadId → thread.userId === session.user.id)과
+ * OWNER 게이트는 전적으로 서버가 강제한다 — 이 버튼은 그 API의 호출 수단일 뿐이다.
  */
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
@@ -27,6 +31,7 @@ export default function AskPage() {
   const [error, setError] = useState<string | null>(null)
   const [forbidden, setForbidden] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -71,6 +76,26 @@ export default function AskPage() {
     }
   }
 
+  async function handleDelete(id: string) {
+    if (!window.confirm('이 대화를 삭제하시겠습니까? 주고받은 메시지가 모두 함께 삭제되며 되돌릴 수 없습니다.')) return
+    setDeletingId(id)
+    setError(null)
+    try {
+      const res = await fetch(`/api/ask/threads/${id}`, { method: 'DELETE' })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!res.ok || !data.ok) {
+        setError(data.error || '삭제에 실패했습니다')
+        return
+      }
+      // 목록 전체를 다시 불러오지 않고 로컬 state에서만 제거한다(다른 목록 화면과 동일 패턴).
+      setItems((prev) => prev?.filter((t) => t.id !== id) ?? prev)
+    } catch {
+      setError('삭제 중 오류가 발생했습니다')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   if (forbidden) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
@@ -101,12 +126,26 @@ export default function AskPage() {
       {items && items.length > 0 && (
         <ul className="flex flex-col gap-3">
           {items.map((t) => (
-            <li key={t.id}>
-              <Link href={`/ask/${t.id}`} className="block rounded-lg border border-neutral-200 bg-white p-4 hover:border-neutral-300">
+            <li
+              key={t.id}
+              className="flex items-start gap-3 rounded-lg border border-neutral-200 bg-white p-4 hover:border-neutral-300"
+            >
+              {/* 삭제 버튼은 Link 밖에 둔다 — anchor 안에 button을 중첩하면 유효하지 않은 마크업이고
+                  클릭이 링크 이동과 경합한다. */}
+              <Link href={`/ask/${t.id}`} className="min-w-0 flex-1">
                 <p className="font-medium text-neutral-900">{t.title || '(제목 없음)'}</p>
                 {t.lastMessage && <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{t.lastMessage.content}</p>}
                 <p className="mt-2 text-xs text-neutral-500">{new Date(t.updatedAt).toLocaleString('ko-KR')}</p>
               </Link>
+              <button
+                type="button"
+                onClick={() => handleDelete(t.id)}
+                disabled={deletingId === t.id}
+                aria-label={`${t.title || '제목 없음'} 대화 삭제`}
+                className="shrink-0 rounded-md border border-neutral-300 px-2.5 py-1 text-xs text-neutral-600 transition hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+              >
+                {deletingId === t.id ? '삭제 중…' : '삭제'}
+              </button>
             </li>
           ))}
         </ul>

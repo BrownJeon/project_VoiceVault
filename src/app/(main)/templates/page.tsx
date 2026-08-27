@@ -66,7 +66,9 @@ export default function TemplatesPage() {
           {templates.map((t) => (
             <li key={t.id} className="rounded-lg border border-neutral-200 bg-white p-4">
               <div className="flex items-center gap-2">
-                <span className="font-medium text-neutral-900">{t.name}</span>
+                <Link href={`/templates/${t.id}`} className="font-medium text-neutral-900 hover:underline">
+                  {t.name}
+                </Link>
                 <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">{t.category}</span>
                 {t.isSystem && (
                   <span className="rounded-full bg-blue-50 px-2 py-0.5 text-xs text-blue-600">시스템</span>

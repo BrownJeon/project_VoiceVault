@@ -21,10 +21,17 @@ DB/OAuth가 없던 지난 세션들은 로그인 후 흐름을 한 번도 실제
 
 **다음 라운드 후보(비차단)**: `/login`의 Google 링크가 `callbackUrl`을 전달하지 않아 딥링크 보존이 죽어있음(보안 결함 아님).
 
+## 🟢 AI 연동 정상화 (2026-08-27)
+
+`AI_API_KEY` 설정 후 `/v1/chat`이 전부 500이었는데, M4의 **Redis 유닉스소켓(`/tmp/redis.sock`) 부재**가 원인이었다(home-m4-api `.env`는 소켓을 기대하는데 Redis가 포트로만 떠 있었음 → 인증·rate limit이 필요한 모든 엔드포인트 다운, `/health`만 200이라 겉보기엔 정상). `redis.conf`의 `unixsocket`을 활성화하고 `brew services restart redis`로 해결. glm-4.7-flash 정상 응답 확인(9.9초).
+
+**모델 선택**: `glm-4.7-flash` 유지 확정. GLM-5 적용을 검토했으나 744B(최소 변형도 320B)로 M4(24GB RAM)에서 실행 불가 — 사용자와 함께 확인 후 기각.
+
+**중요 발견 — 이 워크스페이스의 다른 프로젝트도 해당**: home-m4-api `/v1/chat`은 클라이언트가 system 메시지를 첫 번째로 보내지 않으면 **주식분석가 프롬프트(4.8KB, JSON 강제)를 자동 주입**한다. VoiceVault의 5개 LLM 경로(템플릿분석·자동추천·Ask·마인드맵·공유포맷팅)는 전부 자체 system 메시지를 선행 전송해 안전함을 확인했다(system 없는 `call()`은 프로덕션 미사용).
+
 ## 🟡 아직 안 갖춰진 것
 
-- **whisper-service**: pip install(무거운 ML 의존성)+HF_TOKEN(pyannote 라이선스 동의) 필요 — 전사 기능 자체는 아직 테스트 불가. 웹 UI/DB/OAuth 기능 검토엔 지장 없음.
-- **AI_API_KEY**(home-m4-api): 미설정 — 템플릿 분석·마인드맵·Ask Q&A 등 AI 기능은 아직 테스트 불가.
+- **whisper-service**: pip install(무거운 ML 의존성)+HF_TOKEN(pyannote 라이선스 동의) 필요 — 전사 기능 자체는 아직 테스트 불가. 웹 UI/DB/OAuth/AI 기능 검토엔 지장 없음.
 - **실 PG(포트원) 연동**: [[task-010-phase9-billing-structure]] 참고, 별도 라운드.
 - **npm audit 기존 취약점 4건**(ajv ReDoS moderate 1, prisma 전이의존 deepmerge-ts high 3) — 검토 필요.
 - **자동 복구 등록부**(`HOME-SERVER_CONFIG/servers/linux/autostart/projects.json`)에 VoiceVault 미등록 — 재부팅 시 자동 기동 안 됨(운영 안정화 시 추가 검토).
@@ -37,6 +44,7 @@ DB/OAuth가 없던 지난 세션들은 로그인 후 흐름을 한 번도 실제
 
 ## 다음 작업
 
+0. **[최우선·착수대기] CRUD 완결성 개선 → [[task-015-crud-completeness]]** — 사용자 요구("전사데이터·템플릿·지식소스 등 모든 항목 수정·삭제 가능")에 따라 신설. 사전 코드 조사로 **녹음 삭제는 API조차 없고**, 템플릿·지식소스·태그·Ask스레드는 API만 있고 UI가 없음을 확정. HIGH 3건 포함 IMP-001~007. **다른 세션 마무리 종료 후 이 작업부터 착수**하고, 그 다음 [[task-014-live-browser-e2e]](라이브 브라우저 E2E 52시나리오)로 개선분까지 한 번에 검증한다(A안).
 1. 사용자가 라이브 앱(`https://voice.미라클펭귄.com`)에서 계속 기능 검토 중 — 추가 결함 발견 시 즉시 대응.
 2. AI_API_KEY(home-m4-api) 설정하면 템플릿 분석·Ask Q&A 등 AI 기능도 라이브 테스트 가능해짐.
 3. whisper-service 기동(pip install+HF_TOKEN)은 별도 준비 필요 — 우선순위는 사용자 판단.

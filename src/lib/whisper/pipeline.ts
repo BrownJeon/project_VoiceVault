@@ -192,6 +192,25 @@ export async function runTranscriptionPipeline(recordingId: string, opts: RunPip
       })
     })
   } catch (e) {
+    // task-015 IMP-001 — 사용자가 처리 도중 녹음을 삭제하면(DELETE /api/recordings/[id])
+    // 이 파이프라인의 다음 DB 쓰기가 반드시 실패한다: 진행률 갱신은 "레코드 없음"(P2025),
+    // Transcript 생성은 FK 위반(P2003). 이건 결함이 아니라 **의도된 취소 경로**이므로
+    // 여기서 구분해 조용히 종료한다(다음 청크 경계에서 최대 10분 이내 자연 종료 —
+    // 별도 작업 큐·취소 토큰이 없는 MVP라 in-flight ffmpeg/HTTP 호출까지 즉시 끊지는
+    // 않는다). 재던지지 않는 것이 핵심이다 — 호출측(`POST /api/recordings`)의 catch가
+    // `refundCharge`로 STT 선차감을 환불하기 때문에, 재던지면 "업로드 → 즉시 삭제 →
+    // 전액 환불"을 반복해 CPU만 소모시키는 환불 farming 경로가 열린다. 사용자가 스스로
+    // 지운 건 STT 실패가 아니므로 환불하지 않는다.
+    const stillExists = await prisma.recording
+      .findUnique({ where: { id: recordingId }, select: { id: true } })
+      // 조회 자체가 실패(DB 장애 등)하면 "아직 존재한다"고 보수적으로 가정해 기존
+      // 실패 처리 경로를 그대로 타게 한다 — 장애를 취소로 오분류하지 않기 위함.
+      .catch(() => ({ id: recordingId }))
+    if (!stillExists) {
+      console.warn(`[whisper/pipeline] recording=${recordingId} 처리 중 삭제됨 — 파이프라인 중단(사용자 취소)`)
+      return
+    }
+
     console.error(`[whisper/pipeline] recording=${recordingId} 파이프라인 실패`, e)
     await prisma.recording.update({ where: { id: recordingId }, data: { status: 'FAILED' } }).catch(() => {})
     throw e

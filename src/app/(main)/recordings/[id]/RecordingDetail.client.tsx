@@ -12,6 +12,8 @@
  * 정리한 이 프로젝트 표준 관용구를 그대로 따른다.
  */
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { buildDeleteConfirmMessage } from '../_lib/deleteConfirm'
 import TranscriptViewer, {
   type TranscriptViewerSegment,
   type TranscriptViewerSpeaker,
@@ -51,9 +53,12 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 export default function RecordingDetail({ id }: { id: string }) {
+  const router = useRouter()
   const [data, setData] = useState<RecordingDetailData | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -96,6 +101,29 @@ export default function RecordingDetail({ id }: { id: string }) {
     // reloadKey는 ContextForm 저장 후 1회 재조회를 트리거하는 용도(값 자체는 안 씀).
   }, [id, reloadKey])
 
+  // 삭제 실패는 `error`(조회 실패)와 분리해 둔다 — `error`가 세팅되면 아래에서 화면 전체가
+  // 에러 문구로 대체되는데, 삭제만 실패한 상황에서 상세 내용까지 사라지면 안 된다.
+  async function remove() {
+    if (!data) return
+    if (!window.confirm(buildDeleteConfirmMessage(data.title, data.status))) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const res = await fetch(`/api/recordings/${id}`, { method: 'DELETE' })
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!res.ok || !json.ok) {
+        setDeleteError(json.error || '삭제에 실패했습니다')
+        return
+      }
+      // 이 상세 화면의 대상이 사라졌으므로 뒤로가기로 돌아올 수 없게 replace로 목록에 착지.
+      router.replace('/recordings')
+    } catch {
+      setDeleteError('삭제 중 오류가 발생했습니다')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   if (error) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
@@ -118,10 +146,22 @@ export default function RecordingDetail({ id }: { id: string }) {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <div>
-        <h1 className="text-xl font-semibold text-neutral-900">{data.title}</h1>
-        <p className="text-sm text-neutral-500">{STATUS_LABEL[data.status] ?? data.status}</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-neutral-900">{data.title}</h1>
+          <p className="text-sm text-neutral-500">{STATUS_LABEL[data.status] ?? data.status}</p>
+        </div>
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={() => void remove()}
+          className="shrink-0 rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-600 disabled:opacity-50"
+        >
+          {deleting ? '삭제 중…' : '삭제'}
+        </button>
       </div>
+
+      {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
 
       {inProgress && (
         <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 bg-white p-5">

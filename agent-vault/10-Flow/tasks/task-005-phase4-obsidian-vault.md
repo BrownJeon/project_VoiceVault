@@ -64,6 +64,7 @@ Phase 4 범위: Analysis 확정 시 `knowledge-vault/`(Obsidian이 여는 vault 
 - [03:37] **전제·범위 결정 4건** (개별 산출물이 모두 이 위에 선다):
   1. **OWNER 데이터만 vault 동기화** — `knowledge-vault/`는 서버에서 Obsidian 앱으로 여는 단일 vault인데 앱은 멀티유저다. MEMBER 데이터가 섞이면 프라이버시 문제(analyst.md Priority 2)이므로 v1은 `recording.user.role === 'OWNER'`인 건만 노트 생성(아닌 경우 noteBuilder가 조용히 no-op). 멀티테넌트가 필요해지면 `knowledge-vault/u-<userId>/` 서브루트 방식으로 확장(구조 변경 없이 루트만 한 단계 추가되도록 아래 모든 경로는 vault 루트 기준 상대경로로 정의).
   2. **노트 1개 = Recording 1건, DONE Analysis 전부 렌더** — 한 녹음을 여러 템플릿으로 분석할 수 있으므로(스키마상 `Analysis[]`), 최신 1건만 남기면 정보 유실. DONE 분석을 `createdAt asc, id asc`로 모두 렌더하되 각 분석을 `## <Template.name>` 섹션으로 감싸고 필드는 `###`(1건일 때도 동일 구조 — 렌더러 단일화·스냅샷 테스트 단순화).
+     > ⚠️ **개정(2026-08-27, Leader 채택 — [[task-015-crud-completeness]] Analyst §2)**: "DONE 전부 렌더"는 **templateId당 최신 DONE 1건만 렌더**로 개정됨. 당시 결정은 "전사 수정 경로가 없다"는 전제 위에 있었는데, task-015 IMP-002(전사 텍스트 수정)로 재분석이 일상 흐름이 되면서 같은 템플릿의 수정 전/후 섹션이 vault 노트에 공존하는 문제가 생겼기 때문. **DB의 Analysis rows는 전부 보존**(비파괴 — 이력·감사 원본은 DB), vault는 단방향 파생 뷰로서 "지금 유효한 상태"만 보여준다. "최신" 판정 기준·근거는 task-015 Analyst §2 참조.
   3. **삭제 동기화는 범위 밖** — 트리거가 "Analysis DONE 시점"뿐이므로 Recording 삭제 시 노트 잔존. MOC/.base는 전량 스윕이라 자동 정리되지만 원자 노트는 아님 — 알려진 한계로 명시(필요 시 후속 Phase에서 orphan sweep 재사용).
   4. **LLM 생성 본문 안에는 자동 위키링크 삽입 금지** — 분석 텍스트에 엔티티 매칭으로 `[[...]]`를 끼워 넣으면 인용문 훼손·오링크 위험. 링크는 전용 `## 연결` 섹션에만(산출물 3).
 

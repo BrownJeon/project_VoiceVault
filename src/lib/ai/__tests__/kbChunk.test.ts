@@ -1,7 +1,14 @@
 /**
  * task-008 Developer 담당 단위 테스트 — 청크 분할(순수 함수, DB/네트워크 없음).
  */
-import { chunkRecordingSegments, chunkKnowledgeContent, countKnowledgeChunks, type RecordingChunkSourceSegment } from '@/lib/ai/kbChunk'
+import {
+  chunkRecordingSegments,
+  chunkKnowledgeContent,
+  countKnowledgeChunks,
+  countRecordingChunks,
+  type RecordingChunkSourceSegment,
+  type RecordingWindowSegment,
+} from '@/lib/ai/kbChunk'
 
 const BASE_META = {
   recordingId: 'rec-1',
@@ -171,5 +178,95 @@ describe('countKnowledgeChunks', () => {
     const count = countKnowledgeChunks(content)
     expect(count).toBeGreaterThan(20) // 옛 lookahead=20으로는 정리가 불가능했던 규모
     expect(count).toBe(chunkKnowledgeContent(content, KMETA).length)
+  })
+})
+
+// task-015 IMP-001 — `DELETE /api/recordings/[id]`가 "삭제 **전에**" 세그먼트를 읽어 지워야 할
+// KB point 범위 `[0, count)`를 계산하는 데 쓰는 헬퍼(삭제 후엔 FK CASCADE로 세그먼트가
+// 사라져 개수를 알 수 없다). 이 값이 `chunkRecordingSegments`가 실제로 만든 청크 수보다
+// 작으면 Qdrant에 orphan point가 영구히 남으므로, 두 함수의 일치가 이 테스트의 핵심이다
+// (`countKnowledgeChunks`의 REV-008 [HIGH] 대응과 같은 성격).
+describe('countRecordingChunks', () => {
+  function win(seq: number, startSec: number, endSec: number): RecordingWindowSegment {
+    return { seq, startSec, endSec }
+  }
+
+  /** 경계 계산 입력(RecordingWindowSegment)을 렌더 입력(RecordingChunkSourceSegment)으로 승격 */
+  function asSource(segments: RecordingWindowSegment[], text = '내용'): RecordingChunkSourceSegment[] {
+    return segments.map((s) => ({ ...s, text, speakerLabel: null }))
+  }
+
+  test('빈 세그먼트 배열은 0', () => {
+    expect(countRecordingChunks([])).toBe(0)
+  })
+
+  test('세그먼트 1개는 상한 미달이어도 1(잔여 청크로 포함)', () => {
+    expect(countRecordingChunks([win(0, 0, 1)])).toBe(1)
+  })
+
+  test('세그먼트 수 임계값(8) 전후 — 7개는 1, 8개는 1(정확히 닫힘), 9개는 2', () => {
+    const short = (n: number) => Array.from({ length: n }, (_, i) => win(i, i, i + 1))
+    expect(countRecordingChunks(short(7))).toBe(1)
+    // 8번째에서 윈도우가 닫히고 잔여 버킷이 비므로 청크는 1개다(빈 청크가 추가되면 안 된다).
+    expect(countRecordingChunks(short(8))).toBe(1)
+    expect(countRecordingChunks(short(9))).toBe(2)
+    expect(countRecordingChunks(short(16))).toBe(2)
+    expect(countRecordingChunks(short(17))).toBe(3)
+  })
+
+  test('duration 임계값(60초) 전후 — 59초는 1, 정확히 60초는 닫힘(>= 비교)', () => {
+    // 세그먼트 2개(8개 미만)이므로 duration 조건만으로 판정된다.
+    expect(countRecordingChunks([win(0, 0, 30), win(1, 30, 59)])).toBe(1)
+    expect(countRecordingChunks([win(0, 0, 30), win(1, 30, 60)])).toBe(1) // 닫히지만 잔여 없음 → 1
+    expect(countRecordingChunks([win(0, 0, 30), win(1, 30, 60), win(2, 60, 61)])).toBe(2) // 60에서 닫고 잔여 1개
+  })
+
+  test('duration은 버킷 첫 세그먼트 startSec 기준으로 재계산된다(윈도우가 닫히면 0부터 다시 누적)', () => {
+    // 각 세그먼트 61초씩 → 매번 첫 세그먼트에서 즉시 상한 도달 → 세그먼트 수 = 청크 수
+    const segments = Array.from({ length: 3 }, (_, i) => win(i, i * 61, i * 61 + 61))
+    expect(countRecordingChunks(segments)).toBe(3)
+  })
+
+  test('seq가 뒤섞여 들어와도 정렬 후 세므로 개수가 달라지지 않는다', () => {
+    const ordered = Array.from({ length: 9 }, (_, i) => win(i, i, i + 1))
+    const shuffled = [ordered[4], ordered[0], ordered[8], ordered[2], ordered[6], ordered[1], ordered[7], ordered[3], ordered[5]]
+    expect(countRecordingChunks(shuffled)).toBe(countRecordingChunks(ordered))
+    expect(countRecordingChunks(shuffled)).toBe(2)
+  })
+
+  test('청크 수는 text·speakerLabel에 전혀 의존하지 않는다(IMP-002 AC-2 불변식의 개수 측면)', () => {
+    const base = Array.from({ length: 20 }, (_, i) => win(i, i * 5, i * 5 + 5))
+    const short = chunkRecordingSegments(asSource(base, '짧음'), BASE_META)
+    const long = chunkRecordingSegments(asSource(base, '아주 '.repeat(500)), BASE_META)
+    expect(short).toHaveLength(countRecordingChunks(base))
+    expect(long).toHaveLength(countRecordingChunks(base))
+    // 경계(startSec/endSec)까지 동일해야 "삭제 없는 재업서트" 정책이 성립한다.
+    expect(long.map((c) => [c.metadata.startSec, c.metadata.endSec])).toEqual(
+      short.map((c) => [c.metadata.startSec, c.metadata.endSec]),
+    )
+  })
+
+  test('chunkRecordingSegments(...).length와 항상 일치한다(경계 케이스 다수)', () => {
+    const samples: RecordingWindowSegment[][] = [
+      [],
+      [win(0, 0, 1)],
+      Array.from({ length: 8 }, (_, i) => win(i, i, i + 1)), // 정확히 1윈도우
+      Array.from({ length: 9 }, (_, i) => win(i, i, i + 1)), // 8+1
+      Array.from({ length: 23 }, (_, i) => win(i, i, i + 1)), // 8*2+7
+      [win(0, 0, 40), win(1, 40, 65), win(2, 65, 70)], // duration 상한 경로
+      Array.from({ length: 200 }, (_, i) => win(i, i * 12, i * 12 + 12)), // 두 조건이 번갈아 걸리는 대용량
+      [win(2, 20, 30), win(0, 0, 10), win(1, 10, 20)], // 비정렬 입력
+    ]
+    for (const segments of samples) {
+      expect(countRecordingChunks(segments)).toBe(chunkRecordingSegments(asSource(segments), BASE_META).length)
+    }
+  })
+
+  test('1시간 분량(세그먼트 900개) 규모에서도 정확한 개수를 반환한다', () => {
+    // 4초짜리 세그먼트 900개 = 3,600초. 8개(=32초)에서 매번 닫히므로 900/8 = 112.5 → 113청크.
+    const segments = Array.from({ length: 900 }, (_, i) => win(i, i * 4, i * 4 + 4))
+    const count = countRecordingChunks(segments)
+    expect(count).toBe(113)
+    expect(count).toBe(chunkRecordingSegments(asSource(segments), BASE_META).length)
   })
 })

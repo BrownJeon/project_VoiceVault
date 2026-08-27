@@ -1,0 +1,134 @@
+/** @jest-environment jsdom */
+/**
+ * task-015 IMP-001 — `/recordings/[id]` 상세 화면의 삭제 버튼 회귀 테스트.
+ * `(main)/recordings/__tests__/page.test.tsx`(목록)와 같은 최소 RTL 패턴을 따른다.
+ *
+ * 하위 컴포넌트(TranscriptViewer/ContextForm/AnalysisResultPanel)는 이 테스트의 관심사가
+ * 아니라 스텁으로 대체한다 — 삭제 버튼·확인 다이얼로그·목록 이동만 고정한다.
+ */
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import '@testing-library/jest-dom'
+
+const replaceMock = jest.fn()
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: replaceMock, push: jest.fn() }),
+}))
+
+jest.mock('@/components/recording/TranscriptViewer', () => {
+  const Stub = () => <div data-testid="transcript-viewer" />
+  Stub.displayName = 'TranscriptViewerStub'
+  return Stub
+})
+jest.mock('@/components/recording/ContextForm', () => {
+  const Stub = () => <div data-testid="context-form" />
+  Stub.displayName = 'ContextFormStub'
+  return Stub
+})
+jest.mock('@/components/recording/AnalysisResultPanel', () => {
+  const Stub = () => <div data-testid="analysis-panel" />
+  Stub.displayName = 'AnalysisResultPanelStub'
+  return Stub
+})
+
+import RecordingDetail from '../RecordingDetail.client'
+
+function recordingPayload(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'rec-1',
+    title: '주간 회의',
+    status: 'ANALYZED',
+    durationSec: 120,
+    topic: null,
+    purpose: null,
+    issues: null,
+    speakers: [],
+    transcript: { id: 't1', fullText: '본문', language: 'ko', progressPct: 100, segments: [] },
+    analyses: [],
+    mindMaps: [],
+    ...overrides,
+  }
+}
+
+/** 첫 호출은 상세 조회, 이후 호출(삭제)은 `deleteResponse`로 응답한다. */
+function mockDetailThenDelete(
+  recording: Record<string, unknown>,
+  deleteResponse: { ok: boolean; body?: unknown } = { ok: true },
+) {
+  global.fetch = jest
+    .fn()
+    .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, recording }) })
+    .mockResolvedValue({
+      ok: deleteResponse.ok,
+      status: deleteResponse.ok ? 200 : 500,
+      json: async () => deleteResponse.body ?? { ok: deleteResponse.ok },
+    }) as unknown as typeof fetch
+}
+
+describe('RecordingDetail — 삭제(task-015 IMP-001)', () => {
+  beforeEach(() => {
+    replaceMock.mockClear()
+  })
+
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  test('상세 화면에 삭제 버튼을 렌더링한다', async () => {
+    mockDetailThenDelete(recordingPayload())
+
+    render(<RecordingDetail id="rec-1" />)
+
+    expect(await screen.findByRole('button', { name: '삭제' })).toBeInTheDocument()
+  })
+
+  test('확인 다이얼로그에서 취소하면 DELETE 요청을 보내지 않는다', async () => {
+    mockDetailThenDelete(recordingPayload())
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+
+    render(<RecordingDetail id="rec-1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
+
+    expect(confirmSpy.mock.calls[0][0]).toContain('되돌릴 수 없습니다')
+    expect(global.fetch).toHaveBeenCalledTimes(1) // 상세 조회 1회뿐
+    expect(replaceMock).not.toHaveBeenCalled()
+  })
+
+  test('확인하면 DELETE를 호출하고 목록으로 이동한다', async () => {
+    mockDetailThenDelete(recordingPayload())
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<RecordingDetail id="rec-1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
+
+    await waitFor(() => {
+      expect(replaceMock).toHaveBeenCalledWith('/recordings')
+    })
+    expect(global.fetch).toHaveBeenCalledWith('/api/recordings/rec-1', { method: 'DELETE' })
+  })
+
+  test('처리 중(TRANSCRIBING)이어도 삭제 버튼이 노출되고 확인 문구에 취소 경고가 붙는다', async () => {
+    mockDetailThenDelete(
+      recordingPayload({ status: 'TRANSCRIBING', transcript: { id: 't1', fullText: '', language: null, progressPct: 40, segments: [] } }),
+    )
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(false)
+
+    render(<RecordingDetail id="rec-1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
+
+    expect(confirmSpy.mock.calls[0][0]).toContain('진행 중인 전사·분석이 취소됩니다')
+  })
+
+  test('삭제 실패 시 상세 내용을 유지한 채 에러 문구만 보여준다', async () => {
+    mockDetailThenDelete(recordingPayload(), { ok: false, body: { ok: false, error: '삭제에 실패했습니다' } })
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<RecordingDetail id="rec-1" />)
+    fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
+
+    expect(await screen.findByText('삭제에 실패했습니다')).toBeInTheDocument()
+    // 조회 에러와 달리 화면 전체가 에러 문구로 대체되면 안 된다.
+    expect(screen.getByRole('heading', { name: '주간 회의' })).toBeInTheDocument()
+    expect(replaceMock).not.toHaveBeenCalled()
+  })
+})

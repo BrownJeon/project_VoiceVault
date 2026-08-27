@@ -56,27 +56,55 @@ export interface RecordingChunkMeta {
 const REC_MAX_WINDOW_SEC = 60
 const REC_MAX_WINDOW_SEGMENTS = 8
 
+/** 청크 "경계"를 정하는 데 실제로 필요한 필드만 — `countRecordingChunks`는 text/speakerLabel
+ *  없이 개수만 세야 하므로(삭제된 녹음의 KB 청크 정리, task-015 IMP-001) 윈도우 계산 입력을
+ *  이 최소 형태로 좁혀 둔다. */
+export interface RecordingWindowSegment {
+  seq: number
+  startSec: number
+  endSec: number
+}
+
+/** 세그먼트를 슬라이딩(비중첩) 윈도우로 묶는다. `chunkRecordingSegments`(렌더)와
+ *  `countRecordingChunks`(개수)가 이 함수 하나를 공유하므로 두 경로의 경계 계산이 어긋날 수
+ *  없다 — KnowledgeSource 쪽 `groupSentencesIntoWindows`/`countKnowledgeChunks` 관계와 동일한
+ *  구조(Reviewer REV-008 [HIGH]에서 확립된 "정확한 이전 청크 수" 원칙). 입력은 seq 오름차순
+ *  정렬을 전제하지 않는다(내부에서 정렬). */
+function groupSegmentsIntoWindows<T extends RecordingWindowSegment>(segments: T[]): T[][] {
+  if (segments.length === 0) return []
+  const sorted = [...segments].sort((a, b) => a.seq - b.seq)
+
+  const windows: T[][] = []
+  let bucket: T[] = []
+
+  for (const seg of sorted) {
+    bucket.push(seg)
+    const duration = bucket[bucket.length - 1].endSec - bucket[0].startSec
+    if (duration >= REC_MAX_WINDOW_SEC || bucket.length >= REC_MAX_WINDOW_SEGMENTS) {
+      windows.push(bucket)
+      bucket = []
+    }
+  }
+  // 남은 잔여 세그먼트(상한 미달이어도 버리지 않고 마지막 청크로 포함)
+  if (bucket.length > 0) windows.push(bucket)
+
+  return windows
+}
+
 /** Recording의 TranscriptSegment를 슬라이딩(비중첩) 윈도우로 묶어 KB 업서트용 청크를
  *  만든다. 입력은 이미 seq 오름차순 정렬을 전제하지 않는다(내부에서 정렬). */
 export function chunkRecordingSegments(
   segments: RecordingChunkSourceSegment[],
   meta: RecordingChunkMeta,
 ): AskChunk[] {
-  if (segments.length === 0) return []
-  const sorted = [...segments].sort((a, b) => a.seq - b.seq)
-
-  const chunks: AskChunk[] = []
-  let bucket: RecordingChunkSourceSegment[] = []
-
-  function flush(): void {
-    if (bucket.length === 0) return
+  return groupSegmentsIntoWindows(segments).map((bucket, chunkIndex) => {
     const first = bucket[0]
     const last = bucket[bucket.length - 1]
     const text = clampChunkText(
       bucket.map((s) => (s.speakerLabel ? `${s.speakerLabel}: ${s.text.trim()}` : s.text.trim())).join(' '),
     )
-    chunks.push({
-      chunkIndex: chunks.length,
+    return {
+      chunkIndex,
       text,
       metadata: {
         sourceType: 'recording',
@@ -88,18 +116,15 @@ export function chunkRecordingSegments(
         speakerNames: meta.speakerNames,
         recordedAt: meta.recordedAt,
       },
-    })
-    bucket = []
-  }
+    }
+  })
+}
 
-  for (const seg of sorted) {
-    bucket.push(seg)
-    const duration = bucket[bucket.length - 1].endSec - bucket[0].startSec
-    if (duration >= REC_MAX_WINDOW_SEC || bucket.length >= REC_MAX_WINDOW_SEGMENTS) flush()
-  }
-  flush() // 남은 잔여 세그먼트(상한 미달이어도 버리지 않고 마지막 청크로 포함)
-
-  return chunks
+/** 세그먼트만으로 청크 "개수"를 계산한다(metadata·본문 불필요 — 청크 경계는 seq/startSec/
+ *  endSec에만 의존). Recording 삭제 시(task-015 IMP-001) 지워야 할 KB point 범위
+ *  `[0, count)`를 정확히 알아내기 위한 헬퍼 — `countKnowledgeChunks`와 같은 역할이다. */
+export function countRecordingChunks(segments: RecordingWindowSegment[]): number {
+  return groupSegmentsIntoWindows(segments).length
 }
 
 // ── KnowledgeSource(content) 청크 ───────────────────────────────────────────────

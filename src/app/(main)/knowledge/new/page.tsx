@@ -50,6 +50,7 @@ export default function NewKnowledgeSourcePage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
+  const [similarMatches, setSimilarMatches] = useState<DuplicateMatch[]>([])
   // Reviewer REV-006 [MEDIUM] 대응 — 경고가 있을 때는 setWarning 직후 곧바로
   // router.push하면 컴포넌트가 언마운트되며 경고가 화면에 커밋될 새도 없이 사라진다
   // (analyst 산출물1 "생성 완료 화면에 경고 배너 표시" 요구사항이 죽은 코드가 되는 원인).
@@ -136,18 +137,19 @@ export default function NewKnowledgeSourcePage() {
         return
       }
 
+      // task-015 IMP-004 부수 효과 — task-006에 "중복 경고의 기존 소스 제목이 링크가
+      // 아님"으로 남아 있던 항목. `/knowledge/[id]` 상세가 생겼으므로 유사 소스를 바로
+      // 열어 비교할 수 있게 링크로 렌더링한다(제목만 나열하면 어느 것인지 찾아갈 수단이 없었다).
+      const similar = data.duplicateCheck?.status === 'SIMILAR' ? data.duplicateCheck.matches : []
       const notes: string[] = []
-      if (data.duplicateCheck?.status === 'SIMILAR') {
-        const titles = data.duplicateCheck.matches.map((m) => m.title).join(', ')
-        notes.push(`유사한 기존 지식이 있습니다: ${titles}`)
-      }
       if (data.truncated) {
         notes.push('내용이 너무 길어 일부가 잘렸습니다')
       }
 
-      if (notes.length > 0) {
+      if (notes.length > 0 || similar.length > 0) {
         // 경고가 있으면 여기 머물며 사용자가 실제로 읽을 시간을 준다 — 자동 이동 없음.
-        setWarning(notes.join(' · '))
+        setWarning(notes.length > 0 ? notes.join(' · ') : null)
+        setSimilarMatches(similar)
         setCreatedId(data.knowledgeSource.id)
         return
       }
@@ -174,15 +176,36 @@ export default function NewKnowledgeSourcePage() {
           {warning && (
             <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">{warning}</p>
           )}
+          {similarMatches.length > 0 && (
+            <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
+              <p>유사한 기존 지식이 있습니다:</p>
+              <ul className="mt-1 flex flex-col gap-0.5">
+                {similarMatches.map((m) => (
+                  <li key={m.knowledgeSourceId}>
+                    <Link href={`/knowledge/${m.knowledgeSourceId}`} className="underline">
+                      {m.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex gap-2">
             <Link href="/knowledge" className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
               목록으로 이동
+            </Link>
+            <Link
+              href={`/knowledge/${createdId}`}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700"
+            >
+              방금 저장한 지식 열기
             </Link>
             <button
               type="button"
               onClick={() => {
                 setCreatedId(null)
                 setWarning(null)
+                setSimilarMatches([])
                 setTitle('')
                 setContent('')
                 setFile(null)

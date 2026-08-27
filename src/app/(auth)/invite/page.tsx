@@ -71,6 +71,10 @@ export default function InvitePage() {
       }
       // task-013 — 이전엔 여기 `/notebooks`가 하드코딩돼 있어 `DEFAULT_NEXT_PATH`를 바꿔도
       // 신규가입(초대코드) 경로만 따로 갱신이 누락될 수 있었다. 단일 소스로 통일한다.
+      // task-015 IMP-007 — `data.next`는 pending 쿠키의 `nextPath`(= OAuth state에 실린
+      // 딥링크)라, 로그인 화면이 `callbackUrl`을 전파하기 시작한 지금은 신규가입 경로도
+      // 자동으로 같은 딥링크에 착지한다. 값은 서명 토큰 검증(`verifyPendingSignup`)이
+      // 다시 `sanitizeNextPath`를 거치게 하므로 여기서 추가 검증은 필요 없다.
       window.location.replace(data.next && data.next !== '/' ? data.next : DEFAULT_NEXT_PATH)
     } catch {
       setError('네트워크 오류 — 다시 시도하세요')

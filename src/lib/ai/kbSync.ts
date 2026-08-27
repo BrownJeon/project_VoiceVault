@@ -33,7 +33,14 @@
  */
 import { prisma } from '@/lib/db'
 import { kbUpsert, kbDeleteItem, makeKbPointId, ASK_KB_COLLECTION } from './kbClient'
-import { chunkRecordingSegments, chunkKnowledgeContent, countKnowledgeChunks, type AskChunk } from './kbChunk'
+import {
+  chunkRecordingSegments,
+  chunkKnowledgeContent,
+  countKnowledgeChunks,
+  countRecordingChunks,
+  type AskChunk,
+  type RecordingWindowSegment,
+} from './kbChunk'
 
 /** home-m4-api `UpsertRequest.items`의 상한(`app/routes/kb.py:36`,
  *  `Field(min_length=1, max_length=200)`) — 이보다 큰 단일 요청은 Pydantic 검증에서
@@ -137,6 +144,25 @@ export async function syncRecordingToKb(recordingId: string): Promise<void> {
   })
 
   await upsertChunks('recording', recording.id, chunks)
+}
+
+/** Recording 삭제(`api/recordings/[id]/route.ts` DELETE, task-015 IMP-001) 시점에 호출 —
+ *  삭제된 녹음의 전사 청크가 KB에 남아 Ask Q&A가 계속 검색·인용하는 것을 막는다
+ *  (`deleteKnowledgeSourceFromKb`와 완전히 같은 계약, 대상만 recording).
+ *
+ *  `segments`는 **DB에서 Recording을 지우기 전에 호출측이 조회해둔 원본**이어야 한다 —
+ *  삭제 후에는 TranscriptSegment도 CASCADE로 함께 사라져 청크 수를 계산할 방법이 없다
+ *  (`deleteKnowledgeSourceFromKb`의 `content` 인자와 동일한 이유, Reviewer REV-008 [HIGH]).
+ *  소유권은 호출측(DELETE 라우트)이 `where: { id, userId }`로 이미 강제했으므로 여기서
+ *  다시 확인하지 않는다. `syncRecordingToKb`와 달리 OWNER role 재확인도 하지 않는다 —
+ *  role이 OWNER→MEMBER로 바뀐 뒤 삭제된 녹음의 청크가 영구히 남는 것을 막기 위해 항상
+ *  best-effort로 지운다(Qdrant delete는 멱등이라 없는 point를 지워도 무해). */
+export async function deleteRecordingFromKb(
+  recordingId: string,
+  segments: RecordingWindowSegment[],
+): Promise<void> {
+  const count = countRecordingChunks(segments)
+  await deleteChunkRange('recording', recordingId, 0, count)
 }
 
 /** KnowledgeSource 삭제(`api/knowledge-sources/[id]/route.ts` DELETE) 시점에 호출 —

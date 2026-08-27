@@ -3,11 +3,18 @@
  * 페이지가 status가 UPLOADED/TRANSCRIBING인 동안 이 라우트를 주기적으로 폴링해
  * `transcript.progressPct`를 읽는다 — TRANSCRIBING 단계엔 segments가 아직 없어(파이프라인
  * 마지막 트랜잭션에서만 생성) 폴링 페이로드가 가볍다.
+ *
+ * DELETE /api/recordings/[id] — 녹음 본체 삭제(task-015 IMP-001). 파일 시스템·vault·
+ * Qdrant까지 연쇄 정리한다. 상세 근거는 아래 DELETE 핸들러 주석 참고.
  */
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import fs from 'node:fs/promises'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
+import { getRecordingDir } from '@/lib/storage'
+import { removeRecordingNoteFile } from '@/lib/vault/noteBuilder'
+import { deleteRecordingFromKb } from '@/lib/ai/kbSync'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,4 +45,83 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   return NextResponse.json({ ok: true, recording })
+}
+
+/**
+ * DELETE /api/recordings/[id] — 녹음 본체와 그 파생물 전체를 되돌릴 수 없게 삭제한다.
+ *
+ * **소유권**: 조회·삭제 두 쿼리 모두 `where: { id, userId }`로 스코프를 강제한다
+ * (task-007에서 테넌트 경계 부재로 Critical 2건이 났던 전례). 타 사용자 소유든 애초에
+ * 존재하지 않는 id든 응답은 똑같이 404 `not found`라, 남의 녹음 id의 **존재 여부조차**
+ * 흘리지 않는다(GET 핸들러·publish 라우트와 같은 관례).
+ *
+ * **연쇄 정리 범위**(실제 스키마·라이브 DB `information_schema` 대조로 확정):
+ *  - DB — 코드로 지울 것이 없다. `Speaker`/`Transcript`(→`TranscriptSegment`)/`Analysis`
+ *    (→`MindMap`)/`MindMap`/`RecordingTag`/`ShareLink` 6개 FK가 전부 `ON DELETE CASCADE`로
+ *    실제 걸려 있는 것을 라이브 DB에서 확인했다(`relationMode` 미지정 = MySQL 기본
+ *    `foreignKeys`라 Prisma 에뮬레이션이 아니라 DB 레벨 제약). `Tag` 본체는 사용자 단위
+ *    자산이라 남기고 `RecordingTag` 연결만 끊는다. `ShareLog`는 Recording과 FK가 없는
+ *    발송 감사 로그라 의도적으로 보존한다.
+ *  - 파일 — 업로드 원본 디렉터리 전체.
+ *  - vault — 파생 노트 + 그 노트를 걸고 있던 노트북 MOC 재생성(`removeRecordingNoteFile`,
+ *    `withUserLock` 경유). `.base`는 Recording을 참조하지 않아 재생성이 불필요하다.
+ *  - Qdrant — `docs.voicevault`의 해당 녹음 청크(`deleteRecordingFromKb`).
+ *
+ * **TRANSCRIBING(처리 중) 정책 — 차단하지 않고 삭제를 허용한다.** 근거:
+ *  ① 차단하면 task-002의 알려진 MEDIUM 이슈(프로세스 재시작 등으로 fire-and-forget
+ *    파이프라인이 끊겨 영원히 TRANSCRIBING으로 남은 고아 레코드)를 **영구히 지울 수 없게**
+ *    된다 — 이 기능이 그 정리 수단으로 기대되는데 정작 그 상태만 못 지우는 모순.
+ *  ② 삭제해도 파이프라인이 레코드를 되살릴 수 없다: 이후 모든 쓰기가 "레코드 없음"이나
+ *    FK 위반으로 실패하며, `pipeline.ts`가 이를 취소로 식별해 조용히 중단한다(그쪽 주석
+ *    참고 — 환불 farming을 막기 위해 재던지지 않는다).
+ *  ③ 원본 파일을 먼저 지워도 ffmpeg가 이미 연 fd는 유효하다(POSIX unlink 의미론)라
+ *    진행 중 처리가 깨지는 것이 아니라 자연 종료된다.
+ *  UI는 처리 중인 녹음에 대해 "진행 중인 전사가 취소된다"는 별도 확인 문구를 띄운다.
+ *
+ * **부분 실패 정의**: DB 삭제(단일 행 + CASCADE, 원자적)가 성공하면 응답은 항상 성공이다.
+ * 그 뒤의 파일/vault/KB 정리는 실패해도 되돌리지 않고 로그만 남긴다 — 이미 사라진 DB
+ * 레코드를 되살리는 것이 사용자에게 훨씬 나쁘고, 세 정리 모두 멱등이라 재시도로 복구
+ * 가능하기 때문이다(`knowledge-sources/[id]` DELETE가 확립한 계약과 동일).
+ */
+export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth()
+  if (!session) return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
+
+  const { id } = await params
+  const userId = session.user.id
+
+  // KB 청크 수는 세그먼트가 있어야 계산할 수 있는데, 삭제 후에는 CASCADE로 함께 사라져
+  // 알 방법이 없다 — 반드시 삭제 **전에** 읽어둔다(REV-008 [HIGH]와 동일한 이유).
+  const recording = await prisma.recording.findFirst({
+    where: { id, userId },
+    select: {
+      id: true,
+      transcript: { select: { segments: { select: { seq: true, startSec: true, endSec: true } } } },
+    },
+  })
+  if (!recording) return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
+
+  const segments = recording.transcript?.segments ?? []
+
+  // `delete({ where: { id } })`가 아니라 `deleteMany`를 쓰는 이유는 소유권 조건을 삭제
+  // 쿼리 자체에 넣기 위해서다 — 위 조회와 삭제 사이의 TOCTOU를 없앤다.
+  const { count } = await prisma.recording.deleteMany({ where: { id, userId } })
+  if (count === 0) return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
+
+  // `path.dirname(storagePath)`를 쓰지 않는다 — 업로드가 중간에 실패한 레코드는
+  // `storagePath`가 빈 문자열로 남아 있어 `dirname('')`이 `'.'`(실행 cwd)로 평가된다.
+  // 항상 id로 경로를 재구성해 삭제 대상이 그 녹음의 디렉터리임을 보장한다.
+  await fs.rm(getRecordingDir(userId, id), { recursive: true, force: true }).catch((e) => {
+    console.error(`[api/recordings/${id}] 오디오 파일 정리 실패`, e)
+  })
+
+  // fire-and-forget — vault·KB 정리는 응답을 막지 않는다(knowledge-sources DELETE와 동일).
+  removeRecordingNoteFile(id, userId).catch((e) => {
+    console.error(`[api/recordings/${id}] vault 노트 삭제 실패`, e)
+  })
+  deleteRecordingFromKb(id, segments).catch((e) => {
+    console.error(`[api/recordings/${id}] KB 정리 실패`, e)
+  })
+
+  return NextResponse.json({ ok: true })
 }

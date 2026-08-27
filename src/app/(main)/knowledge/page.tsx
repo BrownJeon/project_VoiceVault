@@ -71,7 +71,9 @@ export default function KnowledgePage() {
           {items.map((item) => (
             <li key={item.id} className="rounded-lg border border-neutral-200 bg-white p-4">
               <div className="flex items-start justify-between gap-3">
-                <span className="font-medium text-neutral-900">{item.title}</span>
+                <Link href={`/knowledge/${item.id}`} className="font-medium text-neutral-900 hover:underline">
+                  {item.title}
+                </Link>
                 <SourceTypeBadge sourceType={item.sourceType} originRef={item.originRef} />
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">

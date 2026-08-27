@@ -8,6 +8,7 @@
  */
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { buildDeleteConfirmMessage } from './_lib/deleteConfirm'
 
 interface RecordingListItem {
   id: string
@@ -46,6 +47,7 @@ function formatDuration(sec: number | null): string | null {
 export default function RecordingsPage() {
   const [recordings, setRecordings] = useState<RecordingListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -72,6 +74,25 @@ export default function RecordingsPage() {
       cancelled = true
     }
   }, [])
+
+  async function remove(target: RecordingListItem) {
+    if (!window.confirm(buildDeleteConfirmMessage(target.title, target.status))) return
+    setDeletingId(target.id)
+    setError(null)
+    try {
+      const res = await fetch(`/api/recordings/${target.id}`, { method: 'DELETE' })
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      if (!res.ok || !data.ok) {
+        setError(data.error || '삭제에 실패했습니다')
+        return
+      }
+      setRecordings((prev) => (prev ? prev.filter((r) => r.id !== target.id) : prev))
+    } catch {
+      setError('삭제 중 오류가 발생했습니다')
+    } finally {
+      setDeletingId(null)
+    }
+  }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
@@ -103,11 +124,22 @@ export default function RecordingsPage() {
                   <Link href={`/recordings/${r.id}`} className="font-medium text-neutral-900 hover:underline">
                     {r.title}
                   </Link>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[r.status] ?? 'bg-neutral-100 text-neutral-600'}`}
-                  >
-                    {STATUS_LABEL[r.status] ?? r.status}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[r.status] ?? 'bg-neutral-100 text-neutral-600'}`}
+                    >
+                      {STATUS_LABEL[r.status] ?? r.status}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`${r.title} 삭제`}
+                      disabled={deletingId === r.id}
+                      onClick={() => void remove(r)}
+                      className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-600 disabled:opacity-50"
+                    >
+                      {deletingId === r.id ? '삭제 중…' : '삭제'}
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
                   {duration && <span>{duration}</span>}

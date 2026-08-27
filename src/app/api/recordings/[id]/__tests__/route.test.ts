@@ -1,0 +1,222 @@
+/**
+ * task-015 IMP-001 회귀 테스트 — `DELETE /api/recordings/[id]` 핸들러를 직접 호출해 검증한다.
+ *
+ *  - 소유권(IDOR): 타 사용자 소유·미존재 id 모두 동일한 404, 삭제 쿼리 미실행.
+ *    조회·삭제 두 쿼리가 실제로 `{ id, userId }`로 스코프됐는지 인자까지 확인한다
+ *    (task-007에서 테넌트 경계 부재로 Critical 2건이 났던 전례에 대한 고정).
+ *  - 연쇄 정리: 오디오 파일 디렉터리 실삭제 + vault 노트 제거 + Qdrant 청크 제거 호출.
+ *  - TRANSCRIBING 정책: 처리 중이어도 삭제를 허용한다(정책 고정 — 근거는 route.ts 주석).
+ *  - 부분 실패: vault/KB 정리가 실패해도 응답은 성공(fire-and-forget 계약).
+ */
+jest.mock('@/lib/auth', () => ({ auth: jest.fn() }))
+
+jest.mock('@/lib/db', () => ({
+  prisma: {
+    recording: { findUnique: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
+  },
+}))
+
+jest.mock('@/lib/storage', () => ({ getRecordingDir: jest.fn() }))
+jest.mock('@/lib/vault/noteBuilder', () => ({ removeRecordingNoteFile: jest.fn() }))
+jest.mock('@/lib/ai/kbSync', () => ({ deleteRecordingFromKb: jest.fn() }))
+
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs/promises'
+import { NextRequest } from 'next/server'
+import { auth } from '@/lib/auth'
+import { prisma } from '@/lib/db'
+import { getRecordingDir } from '@/lib/storage'
+import { removeRecordingNoteFile } from '@/lib/vault/noteBuilder'
+import { deleteRecordingFromKb } from '@/lib/ai/kbSync'
+import { DELETE } from '../route'
+
+const SESSION = { user: { id: 'user-1', email: 'owner@example.com', name: null, role: 'OWNER' } }
+
+const SEGMENTS = [
+  { seq: 0, startSec: 0, endSec: 3 },
+  { seq: 1, startSec: 3, endSec: 7 },
+]
+
+let tmpBase: string
+
+function makeRequest(): NextRequest {
+  return new NextRequest('http://localhost/api/recordings/rec-1', { method: 'DELETE' })
+}
+
+function callDelete(id = 'rec-1') {
+  return DELETE(makeRequest(), { params: Promise.resolve({ id }) })
+}
+
+/** 실제 파일이 있는 녹음 디렉터리를 만들고 경로를 돌려준다. */
+async function seedRecordingDir(userId: string, recordingId: string): Promise<string> {
+  const dir = path.join(tmpBase, userId, 'recordings', recordingId)
+  await fs.mkdir(dir, { recursive: true })
+  await fs.writeFile(path.join(dir, 'original.wav'), 'fake-audio')
+  return dir
+}
+
+describe('DELETE /api/recordings/[id]', () => {
+  beforeEach(async () => {
+    jest.clearAllMocks()
+    tmpBase = await fs.mkdtemp(path.join(os.tmpdir(), 'vv-recdelete-'))
+
+    ;(auth as jest.Mock).mockResolvedValue(SESSION)
+    ;(getRecordingDir as jest.Mock).mockImplementation((userId: string, recordingId: string) =>
+      path.join(tmpBase, userId, 'recordings', recordingId),
+    )
+    ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({
+      id: 'rec-1',
+      transcript: { segments: SEGMENTS },
+    })
+    ;(prisma.recording.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
+    ;(removeRecordingNoteFile as jest.Mock).mockResolvedValue(undefined)
+    ;(deleteRecordingFromKb as jest.Mock).mockResolvedValue(undefined)
+  })
+
+  afterEach(async () => {
+    await fs.rm(tmpBase, { recursive: true, force: true })
+  })
+
+  describe('인증·소유권(IDOR 차단)', () => {
+    test('세션이 없으면 401이고 DB에 손대지 않는다', async () => {
+      ;(auth as jest.Mock).mockResolvedValue(null)
+
+      const res = await callDelete()
+
+      expect(res.status).toBe(401)
+      expect(prisma.recording.findFirst).not.toHaveBeenCalled()
+      expect(prisma.recording.deleteMany).not.toHaveBeenCalled()
+    })
+
+    test('조회 쿼리가 userId로 스코프된다(타 사용자 리소스에 도달 자체를 막는다)', async () => {
+      await callDelete('rec-42')
+
+      expect(prisma.recording.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'rec-42', userId: 'user-1' } }),
+      )
+    })
+
+    test('타 사용자 소유(스코프 조회가 null)면 404이고 삭제 쿼리를 실행하지 않는다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(null)
+
+      const res = await callDelete('rec-of-other-user')
+      const body = (await res.json()) as { ok: boolean; error: string }
+
+      expect(res.status).toBe(404)
+      expect(body).toEqual({ ok: false, error: 'not found' })
+      expect(prisma.recording.deleteMany).not.toHaveBeenCalled()
+      expect(removeRecordingNoteFile).not.toHaveBeenCalled()
+      expect(deleteRecordingFromKb).not.toHaveBeenCalled()
+    })
+
+    test('존재하지 않는 id도 타 사용자 소유와 완전히 같은 404 본문을 돌려준다(존재 여부 비노출)', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(null)
+      const missing = await callDelete('does-not-exist')
+      const missingBody = await missing.json()
+
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(null)
+      const foreign = await callDelete('rec-of-other-user')
+      const foreignBody = await foreign.json()
+
+      expect(missing.status).toBe(foreign.status)
+      expect(missingBody).toEqual(foreignBody)
+    })
+
+    test('조회 통과 후 삭제 시점에 소유권이 사라졌으면(count 0) 404 — 삭제 쿼리도 userId로 스코프된다', async () => {
+      ;(prisma.recording.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+
+      const res = await callDelete()
+
+      expect(res.status).toBe(404)
+      expect(prisma.recording.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec-1', userId: 'user-1' } })
+      expect(removeRecordingNoteFile).not.toHaveBeenCalled()
+      expect(deleteRecordingFromKb).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('연쇄 정리', () => {
+    test('정상 삭제 시 200 + 업로드 디렉터리 실삭제 + vault/KB 정리 호출', async () => {
+      const dir = await seedRecordingDir('user-1', 'rec-1')
+      await expect(fs.stat(dir)).resolves.toBeDefined()
+
+      const res = await callDelete()
+      const body = (await res.json()) as { ok: boolean }
+
+      expect(res.status).toBe(200)
+      expect(body.ok).toBe(true)
+      await expect(fs.stat(dir)).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(removeRecordingNoteFile).toHaveBeenCalledWith('rec-1', 'user-1')
+      expect(deleteRecordingFromKb).toHaveBeenCalledWith('rec-1', SEGMENTS)
+    })
+
+    test('파일 경로는 storagePath가 아니라 id 기반으로 재구성한다(업로드 실패로 storagePath가 빈 문자열인 레코드 방어)', async () => {
+      await callDelete('rec-1')
+
+      expect(getRecordingDir).toHaveBeenCalledWith('user-1', 'rec-1')
+      // storagePath는 애초에 select 하지 않는다 — dirname('') === '.' 사고를 구조적으로 차단.
+      const selectArg = (prisma.recording.findFirst as jest.Mock).mock.calls[0][0].select
+      expect(selectArg).not.toHaveProperty('storagePath')
+    })
+
+    test('아직 전사 전(Transcript 없음)이면 KB 정리에 빈 세그먼트 배열을 넘긴다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ id: 'rec-1', transcript: null })
+
+      const res = await callDelete()
+
+      expect(res.status).toBe(200)
+      expect(deleteRecordingFromKb).toHaveBeenCalledWith('rec-1', [])
+    })
+
+    test('KB 청크 수 계산에 필요한 세그먼트를 DB 삭제 전에 미리 읽는다(삭제 후엔 CASCADE로 사라져 알 수 없음)', async () => {
+      const order: string[] = []
+      ;(prisma.recording.findFirst as jest.Mock).mockImplementation(async () => {
+        order.push('findFirst')
+        return { id: 'rec-1', transcript: { segments: SEGMENTS } }
+      })
+      ;(prisma.recording.deleteMany as jest.Mock).mockImplementation(async () => {
+        order.push('deleteMany')
+        return { count: 1 }
+      })
+
+      await callDelete()
+
+      expect(order).toEqual(['findFirst', 'deleteMany'])
+    })
+
+    test('vault·KB 정리가 실패해도 응답은 성공이다(fire-and-forget 계약)', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      ;(removeRecordingNoteFile as jest.Mock).mockRejectedValue(new Error('vault down'))
+      ;(deleteRecordingFromKb as jest.Mock).mockRejectedValue(new Error('qdrant down'))
+
+      const res = await callDelete()
+      const body = (await res.json()) as { ok: boolean }
+
+      expect(res.status).toBe(200)
+      expect(body.ok).toBe(true)
+      // 마이크로태스크가 소진되며 .catch 로깅이 실행되도록 한 틱 양보(unhandled rejection 없음 확인).
+      await Promise.resolve()
+      await Promise.resolve()
+      errorSpy.mockRestore()
+    })
+  })
+
+  describe('TRANSCRIBING(처리 중) 정책', () => {
+    test('처리 중인 녹음도 삭제를 차단하지 않는다 — 상태로 분기하지 않으므로 status를 조회조차 하지 않는다', async () => {
+      const res = await callDelete()
+
+      expect(res.status).toBe(200)
+      const selectArg = (prisma.recording.findFirst as jest.Mock).mock.calls[0][0].select
+      expect(selectArg).not.toHaveProperty('status')
+    })
+
+    test('전사 진행 중(세그먼트 미생성) 상태에서도 200으로 삭제된다 — 고아 TRANSCRIBING 레코드 정리 수단', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ id: 'rec-1', transcript: { segments: [] } })
+
+      const res = await callDelete()
+
+      expect(res.status).toBe(200)
+      expect(prisma.recording.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec-1', userId: 'user-1' } })
+    })
+  })
+})

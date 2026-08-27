@@ -720,8 +720,19 @@ async function cleanupStaleNoteFiles(recordingId: string, keepAbsPath: string): 
  * Analysis가 `DONE`으로 확정된 시점에 호출하는 DB 연동 래퍼(analyst 산출물7 빌더 계약).
  * OWNER 소유가 아니면 조용히 no-op. 실패해도 이 함수를 호출하는 쪽(analyze 라우트)이
  * fire-and-forget으로 감싸므로 Analysis 자체는 정상 DONE 상태로 남는다.
+ *
+ * task-015 IMP-001 — 아래 `removeRecordingNoteFile`(녹음 삭제)과 **같은 락 키**
+ * (`recording:${recordingId}`)로 직렬화한다. Knowledge 쪽이 REV-006 [MEDIUM]으로 이미
+ * `knowledgeNoteBuilder`/`removeKnowledgeNoteFile` 쌍에 적용한 것과 동일한 조치다 —
+ * 락이 없으면 "분석 DONE → 노트 쓰기"와 "녹음 삭제 → 노트 스윕"이 겹칠 때 스윕이 먼저
+ * 끝나고 쓰기가 나중에 끝나 **DB엔 없는데 vault 노트만 영구히 남는** 정합성 결함이 난다
+ * (task-005에서 mocBuilder가 겪었던 것과 같은 성격의 race).
  */
 export async function noteBuilder(recordingId: string): Promise<void> {
+  return withUserLock(`recording:${recordingId}`, () => noteBuilderUnlocked(recordingId))
+}
+
+async function noteBuilderUnlocked(recordingId: string): Promise<void> {
   const recording = await prisma.recording.findUnique({
     where: { id: recordingId },
     include: {
@@ -842,5 +853,30 @@ export async function noteBuilder(recordingId: string): Promise<void> {
   // 재생성+고아 스윕이라 여기서 호출해도 안전(멱등)하다.
   await mocBuilder(userId).catch((e) => {
     console.error(`[vault/noteBuilder] mocBuilder 갱신 실패 user=${userId}`, e)
+  })
+}
+
+/**
+ * Recording 삭제 시 호출(task-015 IMP-001) — vault에 남아있는 해당 녹음의 파생 노트를
+ * 제거하고, 그 노트를 목록에 걸고 있던 노트북 MOC를 재생성한다.
+ * `removeKnowledgeNoteFile`과 동일하게 `cleanupStaleNoteFiles`를 "보존할 경로 없음"
+ * 모드로 재사용한다.
+ *
+ * **락 범위**: 노트 스윕과 MOC 재생성을 `noteBuilder()`와 같은 `recording:${recordingId}`
+ * 락 **하나** 안에서 처리한다 — 스윕만 잠그고 MOC 재생성을 밖에 두면 그 사이에 끼어든
+ * `noteBuilder()`가 방금 지운 노트를 되살리고도 MOC에는 반영되지 않는 어긋난 상태가
+ * 만들어진다. `mocBuilder()`는 내부적으로 `moc:${userId}`라는 **다른** 키를 잡으므로
+ * 중첩 호출이지만 교착 없이 동작한다(같은 키 재진입만 교착이며, `moc:*`를 잡은 쪽이
+ * `recording:*`를 기다리는 역방향 대기는 존재하지 않는다).
+ *
+ * `.base`(`_Collections/*.base`)는 재생성하지 않는다 — `baseBuilder`는 SmartCollection과
+ * Tag만 조회하고 Recording을 전혀 참조하지 않으며, 생성되는 `.base` 파일도 녹음 목록을
+ * 박아넣은 것이 아니라 Obsidian Bases가 열람 시점에 평가하는 **필터 질의**라서 녹음이
+ * 하나 사라져도 내용이 달라지지 않는다(baseBuilder.ts `baseBuilderUnlocked` 실측).
+ */
+export async function removeRecordingNoteFile(recordingId: string, userId: string): Promise<void> {
+  return withUserLock(`recording:${recordingId}`, async () => {
+    await cleanupStaleNoteFiles(recordingId, '')
+    await mocBuilder(userId)
   })
 }
