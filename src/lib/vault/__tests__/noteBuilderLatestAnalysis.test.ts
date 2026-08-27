@@ -24,16 +24,17 @@ jest.mock('@/lib/db', () => ({
   },
 }))
 
+// task-017 — vault 루트가 계정별이 되면서 mock도 임시 루트 아래 userId 폴더를 한 단계 더
+// 만든다. 빌더가 userId 전달을 빠뜨리면 `path.join(root, undefined)`가 즉시 터지므로,
+// 계정 간 누수가 테스트를 조용히 통과할 수 없다.
 jest.mock('../paths', () => {
   const actualPath = jest.requireActual<typeof import('node:path')>('node:path')
   const tmpRoot = (): string =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (global as any).__VV_TMP_VAULT_ROOT__ as string
   return {
-    resolveVaultPath: (...segments: string[]) => actualPath.join(tmpRoot(), ...segments),
-    get VAULT_ROOT() {
-      return tmpRoot()
-    },
+    getVaultRoot: (userId: string) => actualPath.join(tmpRoot(), userId),
+    resolveVaultPath: (userId: string, ...segments: string[]) => actualPath.join(tmpRoot(), userId, ...segments),
   }
 })
 
@@ -168,7 +169,7 @@ describe('noteBuilder — 렌더 개정과 파생물 재생성(AC-14 / AC-4 / AC
 
   beforeEach(async () => {
     tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vv-latest-'))
-    inboxDir = path.join(tmpRoot, '_Inbox')
+    inboxDir = path.join(tmpRoot, 'user-1', '_Inbox')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(global as any).__VV_TMP_VAULT_ROOT__ = tmpRoot
     jest.clearAllMocks()

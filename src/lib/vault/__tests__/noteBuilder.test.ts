@@ -477,9 +477,11 @@ describe('buildRecordingNote — 경로 탈출 방지', () => {
     // 값이어야 한다는 것이 `RecordingNoteInput`의 전제(JSDoc)다 — buildRecordingNote
     // 자체는 이 전제를 재검증하지 않는 순수 포맷터이므로, 전제가 깨지면 relPath에 ".."가
     // 그대로 남을 수 있다. 그래도 실제 파일 쓰기 직전에는 `noteBuilder()`가 항상
-    // `resolveVaultPath(relPath)`를 거치므로(2차 방어선), 그 시점에 반드시 예외가 나야
-    // vault 밖 쓰기가 막힌다 — "이중 안전장치"가 실제로 이중으로 동작하는지 확인.
+    // `resolveVaultPath(userId, relPath)`를 거치므로(2차 방어선), 그 시점에 반드시 예외가
+    // 나야 vault 밖 쓰기가 막힌다 — "이중 안전장치"가 실제로 이중으로 동작하는지 확인.
+    // task-017 이후 루트가 계정별이므로 정상 userId를 함께 넘겨, 차단 사유가 userId 검증이
+    // 아니라 **segments 탈출**임을 분명히 한다.
     const { relPath } = buildRecordingNote(minimalInput({ notebookFolderName: '..' }))
-    expect(() => resolveVaultPath(relPath)).toThrow(/경로 탈출/)
+    expect(() => resolveVaultPath('user-1', relPath)).toThrow(/경로 탈출/)
   })
 })

@@ -32,17 +32,25 @@ jest.mock('@/lib/db', () => ({
   },
 }))
 
-jest.mock('../paths', () => ({
-  resolveVaultPath: (...segments: string[]) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const root = (global as any).__QA_TMP_VAULT_ROOT__ as string
-    return jest.requireActual<typeof import('node:path')>('node:path').join(root, ...segments)
-  },
-  VAULT_ROOT: '',
-}))
+// task-017 — vault 루트가 계정별(`users/<userId>/knowledge-vault/`)이 되면서 `paths` mock도
+// **임시 루트 아래 다시 userId 폴더를 만든다**. 이렇게 해야 빌더가 userId 전달을 빠뜨리면
+// `path.join(root, undefined)`가 즉시 TypeError로 터져 테스트가 조용히 통과하지 않는다
+// (userId를 무시하는 mock이었다면 계정 간 누수가 테스트를 그대로 통과했을 것이다).
+jest.mock('../paths', () => {
+  const actualPath = jest.requireActual<typeof import('node:path')>('node:path')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tmpRoot = (): string => (global as any).__QA_TMP_VAULT_ROOT__ as string
+  return {
+    getVaultRoot: (userId: string) => actualPath.join(tmpRoot(), userId),
+    resolveVaultPath: (userId: string, ...segments: string[]) => actualPath.join(tmpRoot(), userId, ...segments),
+  }
+})
 
 import { prisma } from '@/lib/db'
 import { knowledgeNoteBuilder, removeKnowledgeNoteFile } from '../noteBuilder'
+
+/** 이 테스트의 대상 KnowledgeSource 소유자 — task-017 이후 vault 경로 계산에 쓰인다. */
+const USER_ID = 'user-1'
 
 function flushMicrotasks(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))
@@ -54,7 +62,7 @@ describe('knowledgeNoteBuilder/removeKnowledgeNoteFile 동시 호출 — withUse
 
   beforeEach(async () => {
     tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'vv-ks-race-'))
-    knowledgeDir = path.join(tmpRoot, '_Knowledge')
+    knowledgeDir = path.join(tmpRoot, USER_ID, '_Knowledge')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(global as any).__QA_TMP_VAULT_ROOT__ = tmpRoot
     jest.clearAllMocks()
@@ -98,7 +106,7 @@ describe('knowledgeNoteBuilder/removeKnowledgeNoteFile 동시 호출 — withUse
     // (b) DELETE 시작 — 같은 락 키(`knowledge:ks1`)라 PATCH가 끝날 때까지 자기 콜백조차
     //     시작 못 해야 한다. removeKnowledgeNoteFile은 DB 조회가 없는 순수 fs 작업이라,
     //     "아직 시작 안 했다"는 증거는 파일 상태 불변으로 확인한다.
-    const callDelete = removeKnowledgeNoteFile('ks1')
+    const callDelete = removeKnowledgeNoteFile('ks1', USER_ID)
     await flushMicrotasks()
 
     const whileBothPending = await fs.readdir(knowledgeDir)

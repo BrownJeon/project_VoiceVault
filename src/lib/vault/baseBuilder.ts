@@ -140,7 +140,7 @@ async function baseBuilderUnlocked(userId: string): Promise<void> {
     select: { id: true, name: true, filterJson: true },
   })
 
-  const dir = resolveVaultPath('_Collections')
+  const dir = resolveVaultPath(userId, '_Collections')
 
   if (collections.length === 0) {
     const existing = await listDirFiles(dir)
@@ -169,7 +169,7 @@ async function baseBuilderUnlocked(userId: string): Promise<void> {
     const resolvedTagStrings = tagIdsToStrings(filter.tags ?? [], tagById)
 
     const content = buildBaseContent(c.name, filter, resolvedTagStrings)
-    const filePath = resolveVaultPath('_Collections', `${fileName}.base`)
+    const filePath = resolveVaultPath(userId, '_Collections', `${fileName}.base`)
     expectedFiles.add(filePath)
     await writeFileIfChanged(filePath, content)
   }

@@ -11,15 +11,19 @@
  *    `slug.ts`/`paths.ts` 참고) → 태그 허브 생성 → `mocBuilder` 재생성까지 담당한다.
  *
  * OWNER 전제(analyst "전제·범위 결정 4건" ①): MEMBER 소유 Recording은 `noteBuilder()`가
- * 조용히 no-op한다 — knowledge-vault는 서버가 Obsidian으로 여는 단일(멀티유저 아님) vault라
- * MEMBER 데이터가 섞이면 프라이버시 문제가 된다.
+ * 조용히 no-op한다 — 원래 근거는 "knowledge-vault가 서버가 Obsidian으로 여는 단일(멀티유저
+ * 아님) vault라 MEMBER 데이터가 섞이면 프라이버시 문제"였다.
+ *
+ * task-017로 vault가 계정별(`users/<userId>/knowledge-vault/`)로 분리되면서 그 근거 자체는
+ * 사라졌지만, 게이트 해제는 "누구의 데이터가 파일로 쓰이기 시작하는가"를 바꾸는 제품
+ * 결정이라 이번 라운드 범위 밖으로 명시 보류됐다(task-017 R3). 게이트는 그대로 둔다.
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { prisma } from '@/lib/db'
 import type { JsonSchemaNode } from '@/lib/ai/promptBuilder'
 import { slugFile, slugTag, resolveSlugCollisions, assertSafeIdSegment } from './slug'
-import { resolveVaultPath, VAULT_ROOT } from './paths'
+import { resolveVaultPath, getVaultRoot } from './paths'
 import { writeFileIfChanged, writeFileIfAbsent, walkMarkdownFiles } from './fsUtil'
 import { mocBuilder } from './mocBuilder'
 import { withUserLock } from './userLock'
@@ -698,8 +702,8 @@ export function buildKnowledgeSourceNote(input: KnowledgeSourceNoteInput): { rel
 // 서로를 포함해 직렬화한다 — 아래 `*Unlocked` 내부 함수 + 잠금 래퍼로 분리하는 것도
 // mocBuilder와 동일한 패턴.
 
-async function cleanupStaleKnowledgeNoteFiles(knowledgeSourceId: string, keepAbsPath: string): Promise<void> {
-  const knowledgeDir = resolveVaultPath('_Knowledge')
+async function cleanupStaleKnowledgeNoteFiles(userId: string, knowledgeSourceId: string, keepAbsPath: string): Promise<void> {
+  const knowledgeDir = resolveVaultPath(userId, '_Knowledge')
   const files = await walkMarkdownFiles(knowledgeDir)
   const suffix = `-${knowledgeSourceId}.md`
   for (const f of files) {
@@ -757,32 +761,38 @@ async function knowledgeNoteBuilderUnlocked(knowledgeSourceId: string): Promise<
   }
 
   const { relPath, content } = buildKnowledgeSourceNote(input)
-  const targetAbsPath = resolveVaultPath(relPath)
+  const targetAbsPath = resolveVaultPath(userId, relPath)
 
-  await cleanupStaleKnowledgeNoteFiles(ks.id, targetAbsPath)
+  await cleanupStaleKnowledgeNoteFiles(userId, ks.id, targetAbsPath)
   await writeFileIfChanged(targetAbsPath, content)
 
   for (const tag of userTags) {
-    const hubPath = resolveVaultPath('_Tags', `${tagHubBasename(tag)}.md`)
+    const hubPath = resolveVaultPath(userId, '_Tags', `${tagHubBasename(tag)}.md`)
     await writeFileIfAbsent(hubPath, buildTagHubContent(tag))
   }
 }
 
 /** KnowledgeSource 삭제 시 호출 — vault에 남아있는 해당 id의 노트 파일을 제거한다.
  *  `cleanupStaleKnowledgeNoteFiles`를 "보존할 경로 없음" 모드로 재사용한다.
+ *
+ *  task-017 — vault가 계정별로 분리되면서 `userId`가 필수 인자가 됐다(어느 계정의 vault를
+ *  스윕할지 경로 계산에 필요). `removeRecordingNoteFile(recordingId, userId)`와 같은 형태다.
+ *  호출측(`DELETE /api/knowledge-sources/[id]`)은 이미 `loadOwned(id, session.user.id)`로
+ *  소유권을 확인한 뒤이므로 그 세션 userId를 그대로 넘긴다 — 여기서 DB를 다시 조회하지
+ *  않는 이유이자, 다른 계정 vault를 지목할 수 없는 이유.
  *  `knowledgeNoteBuilder`와 **동일한 락 키**(`knowledge:${knowledgeSourceId}`)를 써서
  *  같은 id에 대한 PATCH(→knowledgeNoteBuilder)와 DELETE(→이 함수)가 겹쳐도 항상 하나가
  *  끝난 뒤 다음이 실행되도록 직렬화한다(Reviewer REV-006 [MEDIUM]). */
-export async function removeKnowledgeNoteFile(knowledgeSourceId: string): Promise<void> {
-  return withUserLock(`knowledge:${knowledgeSourceId}`, () => cleanupStaleKnowledgeNoteFiles(knowledgeSourceId, ''))
+export async function removeKnowledgeNoteFile(knowledgeSourceId: string, userId: string): Promise<void> {
+  return withUserLock(`knowledge:${knowledgeSourceId}`, () => cleanupStaleKnowledgeNoteFiles(userId, knowledgeSourceId, ''))
 }
 
 // ── DB 연동 래퍼: noteBuilder(recordingId) ────────────────────────────────────
 
 const NOTE_SKIP_DIRS = new Set(['_MOC', '_Tags', '_Collections', '_Knowledge'])
 
-async function cleanupStaleNoteFiles(recordingId: string, keepAbsPath: string): Promise<void> {
-  const all = await walkMarkdownFiles(VAULT_ROOT, NOTE_SKIP_DIRS)
+async function cleanupStaleNoteFiles(userId: string, recordingId: string, keepAbsPath: string): Promise<void> {
+  const all = await walkMarkdownFiles(getVaultRoot(userId), NOTE_SKIP_DIRS)
   const suffix = `-${recordingId}.md`
   for (const f of all) {
     if (f.endsWith(suffix) && f !== keepAbsPath) {
@@ -929,13 +939,13 @@ async function noteBuilderUnlocked(recordingId: string): Promise<void> {
   }
 
   const { relPath, content } = buildRecordingNote(input)
-  const targetAbsPath = resolveVaultPath(relPath)
+  const targetAbsPath = resolveVaultPath(userId, relPath)
 
-  await cleanupStaleNoteFiles(recording.id, targetAbsPath)
+  await cleanupStaleNoteFiles(userId, recording.id, targetAbsPath)
   await writeFileIfChanged(targetAbsPath, content)
 
   for (const tag of userTags) {
-    const hubPath = resolveVaultPath('_Tags', `${tagHubBasename(tag)}.md`)
+    const hubPath = resolveVaultPath(userId, '_Tags', `${tagHubBasename(tag)}.md`)
     await writeFileIfAbsent(hubPath, buildTagHubContent(tag))
   }
 
@@ -969,7 +979,7 @@ async function noteBuilderUnlocked(recordingId: string): Promise<void> {
  */
 export async function removeRecordingNoteFile(recordingId: string, userId: string): Promise<void> {
   return withUserLock(`recording:${recordingId}`, async () => {
-    await cleanupStaleNoteFiles(recordingId, '')
+    await cleanupStaleNoteFiles(userId, recordingId, '')
     await mocBuilder(userId)
   })
 }

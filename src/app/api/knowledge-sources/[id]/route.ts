@@ -130,7 +130,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   await prisma.knowledgeSource.delete({ where: { id } })
 
   // fire-and-forget — 삭제된 소스의 vault 노트 파일을 즉시 정리한다.
-  removeKnowledgeNoteFile(id).catch((e) => {
+  removeKnowledgeNoteFile(id, session.user.id).catch((e) => {
     console.error(`[api/knowledge-sources/${id}] vault 노트 삭제 실패`, e)
   })
 

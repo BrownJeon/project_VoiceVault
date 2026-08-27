@@ -32,14 +32,19 @@ jest.mock('@/lib/db', () => ({
   },
 }))
 
-jest.mock('../paths', () => ({
-  resolveVaultPath: (...segments: string[]) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const root = (global as any).__QA_TMP_VAULT_ROOT__ as string
-    return jest.requireActual<typeof import('node:path')>('node:path').join(root, ...segments)
-  },
-  VAULT_ROOT: '',
-}))
+// task-017 — vault 루트가 계정별(`users/<userId>/knowledge-vault/`)이 되면서 `paths` mock도
+// **임시 루트 아래 다시 userId 폴더를 만든다**. 이렇게 해야 빌더가 userId 전달을 빠뜨리면
+// `path.join(root, undefined)`가 즉시 TypeError로 터져 테스트가 조용히 통과하지 않는다
+// (userId를 무시하는 mock이었다면 계정 간 누수가 테스트를 그대로 통과했을 것이다).
+jest.mock('../paths', () => {
+  const actualPath = jest.requireActual<typeof import('node:path')>('node:path')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tmpRoot = (): string => (global as any).__QA_TMP_VAULT_ROOT__ as string
+  return {
+    getVaultRoot: (userId: string) => actualPath.join(tmpRoot(), userId),
+    resolveVaultPath: (userId: string, ...segments: string[]) => actualPath.join(tmpRoot(), userId, ...segments),
+  }
+})
 
 import { prisma } from '@/lib/db'
 import { mocBuilder } from '../mocBuilder'
@@ -47,6 +52,8 @@ import { mocBuilder } from '../mocBuilder'
 /** 마이크로태스크 큐를 완전히 비운다(모든 `.then` 콜백이 처리된 뒤 매크로태스크 경계로
  *  넘어감) — 특정 시점까지 비동기 체인이 "반드시 여기까지는 진행했다"를 결정론적으로
  *  보장하기 위해 사용한다. */
+const USER_ID = 'user-1'
+
 function flushMicrotasks(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))
 }
@@ -83,12 +90,12 @@ describe('mocBuilder 동시 호출 — withUserLock 직렬화 검증(REV-005 HIG
       .mockImplementationOnce(async () => [notebookX, notebookY])
 
     // 호출 A 시작 — withUserLock이 즉시 락을 획득하고 본문 실행을 시작한다.
-    const callA = mocBuilder('user-1')
+    const callA = mocBuilder(USER_ID)
     await flushMicrotasks() // A가 user.findUnique를 통과해 notebook.findMany(#1, aGate 대기)까지 진행
 
     // 호출 B 시작 — 직렬화가 정상이라면 A의 락이 풀리기 전까지 B의 본문(findUnique조차)은
     // 시작되지 않아야 한다.
-    const callB = mocBuilder('user-1')
+    const callB = mocBuilder(USER_ID)
     await flushMicrotasks()
 
     expect(prisma.user.findUnique).toHaveBeenCalledTimes(1) // B는 아직 findUnique도 호출 못 함
@@ -98,7 +105,7 @@ describe('mocBuilder 동시 호출 — withUserLock 직렬화 검증(REV-005 HIG
     releaseA()
     await callA
 
-    const afterA = await fs.readdir(path.join(tmpRoot, '_MOC'))
+    const afterA = await fs.readdir(path.join(tmpRoot, USER_ID, '_MOC'))
     expect(afterA).toEqual(['X.md']) // A 혼자 완료된 상태 — 정상
 
     // A가 락을 반환한 뒤에야 B가 비로소 실행된다.
@@ -106,18 +113,16 @@ describe('mocBuilder 동시 호출 — withUserLock 직렬화 검증(REV-005 HIG
 
     expect(prisma.notebook.findMany).toHaveBeenCalledTimes(2) // B가 이제 자기 차례에 조회함
 
-    const afterB = (await fs.readdir(path.join(tmpRoot, '_MOC'))).sort()
+    const afterB = (await fs.readdir(path.join(tmpRoot, USER_ID, '_MOC'))).sort()
     // 수정 전이었다면 여기서 Y.md가 사라졌어야 한다(재현했던 버그) — 이제는 두 파일 모두 보존된다.
     expect(afterB).toEqual(['X.md', 'Y.md'])
   })
 
-  // QA 참고(별도 결함 아님, 정보성 관찰): 위 테스트로 "같은 userId 동시 호출" race는 해소를
-  // 확인했지만, `withUserLock` 키가 `moc:${userId}`라서 **서로 다른** userId(가상의 복수
-  // OWNER 시나리오)라면 잠금 자체는 병행 진행되고, 그 상태에서 각자 계산한 expectedFiles가
-  // 서로의 파일을 모르는 채로 같은 전역 `_MOC/` 디렉터리를 스윕하므로 이론상 서로의 파일을
-  // 지울 수 있다. 다만 analyst 산출물("OWNER 데이터만 vault 동기화" 전제, v1 범위 결정 1)이
-  // 애초에 "단일 vault ↔ 사실상 단일 OWNER"를 전제로 설계됐고(멀티테넌시 확장 시
-  // `knowledge-vault/u-<userId>/` 서브루트로 갈 것을 이미 명시), 복수 OWNER 동시 존재는
-  // 이번 task-005 지시서·Reviewer REV-005 어디에도 검증 대상으로 언급되지 않아 별도 결함으로
-  // 기록하지 않는다(QA 검증 결과 섹션에 참고용으로만 남김).
+  // QA 참고(task-005 당시 기록, task-017에서 해소됨): 당시 QA는 "`withUserLock` 키가
+  // `moc:${userId}`라서 **서로 다른** userId끼리는 병행 진행되고, 각자 계산한 expectedFiles가
+  // 서로의 파일을 모르는 채로 같은 **전역** `_MOC/` 디렉터리를 스윕하므로 이론상 서로의
+  // 파일을 지울 수 있다"고 관찰했고, 멀티테넌시 확장 시 계정별 서브루트로 가면 된다고
+  // 적어뒀다. task-017이 실제로 vault를 `users/<userId>/knowledge-vault/`로 분리하면서
+  // 스윕 대상 디렉터리 자체가 계정별로 갈라져 이 시나리오는 구조적으로 성립하지 않게 됐다
+  // (`_MOC/` 경로가 계정마다 다르므로 서로의 파일이 애초에 같은 디렉터리에 없다).
 })

@@ -94,7 +94,7 @@ async function mocBuilderUnlocked(userId: string): Promise<void> {
   const notebooks = await prisma.notebook.findMany({ where: { userId }, select: { id: true, name: true } })
   if (notebooks.length === 0) {
     // 노트북이 하나도 없으면 기존 MOC 전부가 고아 — 스윕만 수행하고 종료.
-    const mocDir = resolveVaultPath('_MOC')
+    const mocDir = resolveVaultPath(userId, '_MOC')
     const existing = await listDirFiles(mocDir)
     for (const name of existing) {
       await fs.rm(path.join(mocDir, name), { force: true }).catch(() => {})
@@ -140,12 +140,12 @@ async function mocBuilderUnlocked(userId: string): Promise<void> {
     if (!folderName) continue
     const entries = byNotebook.get(nb.id) ?? []
     const content = buildMocContent({ id: nb.id, name: nb.name }, entries)
-    const filePath = resolveVaultPath('_MOC', `${folderName}.md`)
+    const filePath = resolveVaultPath(userId, '_MOC', `${folderName}.md`)
     expectedFiles.add(filePath)
     await writeFileIfChanged(filePath, content)
   }
 
-  const mocDir = resolveVaultPath('_MOC')
+  const mocDir = resolveVaultPath(userId, '_MOC')
   const existing = await listDirFiles(mocDir)
   for (const name of existing) {
     const full = path.join(mocDir, name)

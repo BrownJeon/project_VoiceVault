@@ -23,14 +23,19 @@ jest.mock('@/lib/db', () => ({
   },
 }))
 
-jest.mock('../paths', () => ({
-  resolveVaultPath: (...segments: string[]) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const root = (global as any).__QA_TMP_VAULT_ROOT__ as string
-    return jest.requireActual<typeof import('node:path')>('node:path').join(root, ...segments)
-  },
-  VAULT_ROOT: '',
-}))
+// task-017 — vault 루트가 계정별(`users/<userId>/knowledge-vault/`)이 되면서 `paths` mock도
+// **임시 루트 아래 다시 userId 폴더를 만든다**. 이렇게 해야 빌더가 userId 전달을 빠뜨리면
+// `path.join(root, undefined)`가 즉시 TypeError로 터져 테스트가 조용히 통과하지 않는다
+// (userId를 무시하는 mock이었다면 계정 간 누수가 테스트를 그대로 통과했을 것이다).
+jest.mock('../paths', () => {
+  const actualPath = jest.requireActual<typeof import('node:path')>('node:path')
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tmpRoot = (): string => (global as any).__QA_TMP_VAULT_ROOT__ as string
+  return {
+    getVaultRoot: (userId: string) => actualPath.join(tmpRoot(), userId),
+    resolveVaultPath: (userId: string, ...segments: string[]) => actualPath.join(tmpRoot(), userId, ...segments),
+  }
+})
 
 import { prisma } from '@/lib/db'
 import { noteBuilder } from '../noteBuilder'

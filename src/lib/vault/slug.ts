@@ -10,6 +10,8 @@
  * 방어선은 `paths.ts`의 `resolveVaultPath`(path.resolve 후 prefix 검증) — developer.md
  * 지시대로 이중 안전장치를 둔다.
  */
+import { isSafePathSegment } from '@/lib/dataPaths'
+
 
 /**
  * Obsidian 태그 세그먼트 안전화. 허용 문자: 유니코드 문자·숫자·언더스코어·하이픈.
@@ -78,8 +80,6 @@ export function slugFile(input: string): string {
   return s.length === 0 ? 'untitled' : s
 }
 
-const SAFE_ID_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/
-
 /**
  * DB가 발급한 id(cuid 등)를 파일 경로 세그먼트에 직접 이어붙이기 전에 검증한다 —
  * Reviewer REV-005 [MEDIUM] 대응. `title`/`name` 같은 사람이 입력한 값은 `slugFile`이
@@ -88,11 +88,18 @@ const SAFE_ID_SEGMENT_PATTERN = /^[A-Za-z0-9_-]+$/
  * 깨지는 순간 방어가 0중이 된다(현재는 Prisma `@default(cuid())`뿐이라 실공격 경로가
  * 없지만, `buildRecordingNote`/`buildMocContent` 등은 export된 순수 함수라 향후 다른
  * 호출부·외부 연동(Phase 5 KnowledgeSource 등)에서 이 전제가 깨질 수 있다는 것이
- * Reviewer 지적). cuid는 영숫자로만 구성되므로 `[A-Za-z0-9_-]+`만 허용 — 위반 시
- * 조용히 잘라내지 않고 예외를 던져 호출측이 잘못된 id로 파일을 쓰는 일을 막는다.
+ * Reviewer 지적). 위반 시 조용히 잘라내지 않고 예외를 던져 호출측이 잘못된 id로 파일을
+ * 쓰는 일을 막는다.
+ *
+ * REV-017 M-1 — 판정 규칙은 `@/lib/dataPaths`의 `isSafePathSegment`가 단독 소유한다(예전에는
+ * 같은 정규식이 이 파일·`vault/paths.ts`·(무검증이던) `storage.ts` 세 곳에 흩어져 있었다).
+ * 이 방향의 의존(slug → dataPaths)이 중요하다: 반대로 `paths.ts`가 `slug.ts`를 참조했다면
+ * "파일명 미화가 목적인 모듈의 규칙이 완화되면 루트 방어까지 약해진다"는 우려가 성립했지만,
+ * 규칙을 **경로 세그먼트 안전성만 담당하는 잎 모듈**로 끌어올렸으므로 그 우려는 해소된다.
+ * 부수 효과로 64자 상한이 이 함수에도 적용된다 — 대상 id는 전부 cuid(25자)라 영향 없다.
  */
 export function assertSafeIdSegment(id: string, label = 'id'): string {
-  if (!SAFE_ID_SEGMENT_PATTERN.test(id)) {
+  if (!isSafePathSegment(id)) {
     throw new Error(`[vault] 안전하지 않은 ${label} 값이라 경로에 사용할 수 없습니다: ${JSON.stringify(id)}`)
   }
   return id
