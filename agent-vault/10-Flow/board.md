@@ -15,10 +15,17 @@ tags:
   - **task-015 완료 후 진행**(A안 — 개선된 화면까지 한 번에 검증해 재테스트 중복 제거)
 
 ## Doing
+- LLM 타임아웃 변동폭 + 조용한 실패, REV-017 L-1 → [[task-021-llm-timeout-and-silent-failure]]
 
 ## Review
 
 ## Done
+
+- 세그먼트 수정 API 트랜잭션 예산(같은 계열 4번째) — 배포·실측 검증(524세그먼트 수정 2.31초) → [[task-020-segment-edit-tx-budget]]
+- 긴 녹음 DB 저장 트랜잭션 타임아웃(P2028) — 작업 축소+예산 유도, 라이브 실측 elapsed=1781ms/budget=75720ms → [[task-019-transaction-timeout]]
+- 긴 녹음이 5분에 끊기던 문제(undici headersTimeout) — fetch→node:http 전환 → [[task-018-fetch-headers-timeout]]
+- knowledge-vault 계정별 경로 분리(files/voicevault/users/<userId>/) → [[task-017-per-user-vault]]
+- 화자분리(pyannote) 활성화 + 업로드 경로 전체 FAILED 결함 해소 → [[task-016-diarization-enable]]
 
 - 화자분리(pyannote) 활성화 — HF_TOKEN 배선·torch2.8 비호환 해결, 실음원 3화자 식별 검증. 업로드 경로 전체 FAILED 결함 동시 해소 → [[task-016-diarization-enable]]
 
