@@ -13,7 +13,28 @@
  * 이 모듈이 VoiceVault 전체에서 home-m4-api를 호출하는 **유일한 경로**다 — 다른 코드는
  * 이 클래스나 `chatCompletion()`을 거치지 않고 직접 fetch/httpx로 home-m4-api를 부르면
  * 안 된다(developer.md 계약).
+ *
+ * ## 왜 전역 `fetch`가 아니라 `node:http`인가 (task-021 4라운드)
+ *
+ * Node의 전역 `fetch`(undici)에는 `AbortSignal`과 **무관하게** 동작하는 `headersTimeout`
+ * (기본 300초)이 있다. `/v1/chat`은 스트리밍이 아니라 **생성이 끝나야 응답 헤더가 나오므로**,
+ * 한 호출이 300초를 넘기면 우리 `AbortController` 예산이 얼마든 `UND_ERR_HEADERS_TIMEOUT`으로
+ * 무조건 끊겼다. 더 나쁜 것은 그게 `ctrl.signal.aborted`가 **아니라서** 아래
+ * `LlmTimeoutError`로 감싸지지 않는다는 점이다 — 사용자에게는 `TypeError: fetch failed`
+ * 한 줄만 남고, task-021 2라운드에서 만든 "몇 초 상한을 넘었다"는 한국어 안내가 통째로
+ * 무력화된다. Node v20.20.2에서 300,898ms / `UND_ERR_HEADERS_TIMEOUT`으로 로컬 실측했다.
+ *
+ * 이건 `whisper/client.ts`가 task-018에서 **같은 이유로 이미 부딪혀 `node:http`로 우회한**
+ * 바로 그 벽이고, 여기서도 같은 처방을 그대로 이식했다(그쪽과 달리 본문이 multipart가 아니라
+ * JSON이라 더 단순하다). `node:http`에는 그런 암묵적 헤더/바디 타임아웃이 없다. 단 하나
+ * 주의할 게 `http.globalAgent`의 `timeout: 5000`(Node 19+ 기본값)인데, 소켓 유휴 타임아웃이라
+ * in-flight 요청을 죽이진 않고 `'timeout'` 이벤트만 쏜다("리스너가 없어서 안 죽는다"에
+ * 기대는 건 위험하다). 그래서 아래 `timeout: 0` 전용 Agent를 쓴다 — 타이머 자체를 안 건다.
+ * **결과적으로 이 모듈의 유일한 시간 상한은 `llmBudget`이 유도한 예산이다.**
  */
+
+import { Agent as HttpAgent, request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http'
+import { Agent as HttpsAgent, request as httpsRequest } from 'node:https'
 
 import { countPromptChars, resolveLlmTimeoutMs } from './llmBudget'
 
@@ -93,6 +114,46 @@ function readDefaultTemperature(): number {
   return Number.isFinite(n) ? n : 0.3
 }
 
+// `timeout: 0` = 소켓 유휴 타임아웃을 아예 안 건다(모듈 주석 참고). keepAlive도 끈다 —
+// LLM 호출은 간격이 길고 요청 하나가 수 분짜리라 커넥션 재사용 이득이 없다.
+const httpAgent = new HttpAgent({ keepAlive: false, timeout: 0 })
+const httpsAgent = new HttpsAgent({ keepAlive: false, timeout: 0 })
+
+/** `node:http`/`node:https` 요청 1회 — 전역 `fetch`(undici)를 쓰지 않는 유일한 이유는 모듈 주석 참고. */
+function sendJson(
+  url: URL,
+  options: RequestOptions,
+  body: Buffer,
+): Promise<{ statusCode: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const fail = (e: Error) => {
+      if (settled) return
+      settled = true
+      reject(e)
+    }
+
+    const onResponse = (res: IncomingMessage) => {
+      const chunks: Buffer[] = []
+      res.on('data', (c: Buffer) => chunks.push(c))
+      res.on('error', fail)
+      res.on('end', () => {
+        if (settled) return
+        settled = true
+        resolve({ statusCode: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') })
+      })
+    }
+
+    try {
+      const req = url.protocol === 'https:' ? httpsRequest(url, options, onResponse) : httpRequest(url, options, onResponse)
+      req.on('error', fail)
+      req.end(body)
+    } catch (e) {
+      fail(e as Error)
+    }
+  })
+}
+
 /**
  * home-m4-api 호출자. 분석가(analyst)가 단일 프롬프트(JSON 응답 강제)를 보내는 패턴이
  * 많아 `call()`은 프롬프트 문자열 하나를, `chat()`은 멀티턴 messages 배열을 받는다.
@@ -109,51 +170,73 @@ export class HomeM4ApiCaller {
     const promptChars = countPromptChars(messages)
     const timeoutMs = opts?.timeoutMs ?? resolveLlmTimeoutMs(promptChars)
     const model = opts?.model ?? this.defaultModel
+    const url = new URL(`${this.base}/v1/chat`)
+    const payload = Buffer.from(
+      JSON.stringify({
+        model,
+        messages,
+        options: { temperature: opts?.temperature ?? this.defaultTemperature },
+      }),
+      'utf8',
+    )
+
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), timeoutMs)
     const startedAt = Date.now()
 
     try {
-      const res = await fetch(`${this.base}/v1/chat`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': this.apiKey,
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          options: { temperature: opts?.temperature ?? this.defaultTemperature },
-        }),
-        signal: ctrl.signal,
-        cache: 'no-store',
-      })
-
-      if (!res.ok) {
-        const body = await res.text().catch(() => '')
-        throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`)
+      let statusCode: number
+      let raw: string
+      try {
+        ;({ statusCode, body: raw } = await sendJson(
+          url,
+          {
+            method: 'POST',
+            signal: ctrl.signal,
+            agent: url.protocol === 'https:' ? httpsAgent : httpAgent,
+            headers: {
+              'content-type': 'application/json',
+              'content-length': String(payload.length),
+              'x-api-key': this.apiKey,
+              accept: 'application/json',
+            },
+          },
+          payload,
+        ))
+      } catch (e) {
+        // 우리 상한에 걸린 중단만 감싼다. 그 밖의 실패(네트워크 등)는 원본 메시지가 진단의
+        // 유일한 근거라 절대 가리지 않는다(task-019 R3와 같은 원칙).
+        if (ctrl.signal.aborted) {
+          throw new LlmTimeoutError(timeoutMs, Date.now() - startedAt, promptChars, e)
+        }
+        throw e
       }
 
-      const data = (await res.json()) as { message?: { content?: string } }
+      if (statusCode < 200 || statusCode >= 300) {
+        throw new Error(`HTTP ${statusCode}: ${raw.slice(0, 200)}`)
+      }
+
+      let data: { message?: { content?: string } }
+      try {
+        data = JSON.parse(raw) as { message?: { content?: string } }
+      } catch {
+        throw new Error(`home-m4-api /v1/chat 응답 JSON 파싱 실패: ${raw.slice(0, 200)}`)
+      }
+
       const content = data?.message?.content ?? ''
       if (!content) throw new Error('empty content from home-m4-api')
 
-      // 예산 계수(180초 + 2초/1k자)는 실측 6회의 분포에서 정한 값이고 프롬프트 항은 아예
-      // 측정된 적이 없다(llmBudget.ts 헤더). 이 줄이 그 데이터를 만든다 — 다음 라운드가
-      // 추측 대신 이 로그로 계수를 조정한다. LLM 호출은 초 단위 간헐 호출이라 호출당 한 줄의
-      // 비용이 무시할 만하고, 성공까지 기록해야 분포의 몸통(꼬리만이 아니라)이 남는다.
+      // 4라운드 기준 예산 계수(90초 + 16.5초/1k자)는 실측 4점 회귀 × 여유 2.0(바닥값은 관측
+      // 최대 80.8초를 덮도록 상향)에서 나왔고, 그 회귀를 만든 것이 바로 이 줄이 남긴
+      // `promptChars=`/`elapsed=` 쌍이다(llmBudget.ts 헤더의 실측표 참고). 계수는 앞으로도
+      // 이 로그로만 교정되므로 지우면 다음 라운드가 다시 추측으로 돌아간다. LLM 호출은 초 단위
+      // 간헐 호출이라 호출당 한 줄의 비용이 무시할 만하고, 성공까지 기록해야 분포의 몸통
+      // (꼬리만이 아니라)이 남는다.
       console.info(
         `[llmClient] /v1/chat 완료 — model=${model} promptChars=${promptChars} ` +
           `elapsed=${Date.now() - startedAt}ms budget=${timeoutMs}ms`,
       )
       return content
-    } catch (e) {
-      // 우리 상한에 걸린 중단만 감싼다. 그 밖의 실패(HTTP 5xx·네트워크·빈 응답)는 원본
-      // 메시지가 진단의 유일한 근거라 절대 가리지 않는다(task-019 R3와 같은 원칙).
-      if (ctrl.signal.aborted) {
-        throw new LlmTimeoutError(timeoutMs, Date.now() - startedAt, promptChars, e)
-      }
-      throw e
     } finally {
       clearTimeout(timer)
     }

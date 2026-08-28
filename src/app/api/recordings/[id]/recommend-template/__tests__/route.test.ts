@@ -85,7 +85,7 @@ describe('POST /api/recordings/[id]/recommend-template — 실패 노출', () =>
   })
 
   test('상한 초과(LlmTimeoutError)면 폴백하되 reason=timeout으로 드러난다', async () => {
-    ;(runJsonAnalysis as jest.Mock).mockRejectedValue(new LlmTimeoutError(180_000, 180_004, 2_500))
+    ;(runJsonAnalysis as jest.Mock).mockRejectedValue(new LlmTimeoutError(280_000, 280_004, 2_500))
 
     const res = await call()
     const body = (await res.json()) as RecommendBody
@@ -111,7 +111,7 @@ describe('POST /api/recordings/[id]/recommend-template — 실패 노출', () =>
   })
 
   test('실패는 서버 로그에도 reason과 함께 남는다', async () => {
-    ;(runJsonAnalysis as jest.Mock).mockRejectedValue(new LlmTimeoutError(180_000, 180_004, 2_500))
+    ;(runJsonAnalysis as jest.Mock).mockRejectedValue(new LlmTimeoutError(280_000, 280_004, 2_500))
 
     await call()
 
