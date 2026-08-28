@@ -23,6 +23,7 @@ import type { NextRequest } from 'next/server'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { buildFullText } from '@/lib/whisper/alignSpeakers'
+import { resolveRowScaledTxTimeoutMs, TX_MAX_WAIT_MS } from '@/lib/txBudget'
 import { regenerateRecordingDerivatives } from '@/lib/recordings/derivatives'
 
 export const dynamic = 'force-dynamic'
@@ -86,7 +87,9 @@ export async function PATCH(
     select: {
       id: true,
       status: true,
-      transcript: { select: { id: true, progressPct: true } },
+      // `_count`는 아래 트랜잭션 **예산 산정용**이다(task-020). 같은 조회에 얹으므로
+      // 추가 왕복이 없고, 예산 크기 결정에만 쓰이므로 트랜잭션 밖의 근사값이어도 무해하다.
+      transcript: { select: { id: true, progressPct: true, _count: { select: { segments: true } } } },
       speakers: { select: { id: true } },
     },
   })
@@ -131,6 +134,24 @@ export async function PATCH(
   // 을 **하나의 트랜잭션**으로 묶는다(§4-1). `Transcript` row 갱신이 자연스러운 직렬화
   // 지점이라, 두 탭이 동시에 서로 다른 세그먼트를 고쳐도 fullText는 항상 커밋 시점의 전체
   // 상태에서 다시 계산되어 어긋나지 않는다.
+  //
+  // ── 예산 (task-020) ────────────────────────────────────────────────────────
+  // 이 트랜잭션에는 **녹음 길이에 비례하는 작업이 2개** 있다: `findMany`(전 세그먼트 —
+  // 35분 ≈ 1000행, 60분 ≈ 2000행)와 `transcript.update`(LongText 전문 재기록 — 60분 기준
+  // 약 260KB). Prisma 콜백형 기본 상한 5000ms를 그대로 두면 task-019와 **같은 계열의
+  // 결함**이 되고, 하필 task-019가 통과시켜 준 바로 그 긴 녹음에서만 발현된다
+  // (이 라우트는 `progressPct === 100`일 때만 열리므로).
+  //
+  // **여기서는 "트랜잭션 안의 작업 축소"를 쓸 수 없다.** task-019에서 화자 upsert를 밖으로
+  // 뺀 것과 달리, `findMany`와 `transcript.update`는 **둘 다 위 직렬화 불변식의 구성요소**다 —
+  // 밖으로 빼면 "커밋 시점의 전체 상태에서 재계산"이 성립하지 않아 동시 수정 시 fullText가
+  // 어긋난다. `buildFullText`만 밖으로 빼는 건 의미가 없다(2000행 실측 **0.23ms** — CPU는
+  // 이 트랜잭션의 비용 요인이 아니다). 그래서 남은 유일한 지렛대가 예산이다.
+  const txTimeoutMs = resolveRowScaledTxTimeoutMs(recording.transcript._count.segments)
+  const txStartedAt = Date.now()
+
+  const segmentCount = recording.transcript._count.segments
+
   const result = await prisma.$transaction(async (tx) => {
     // 갱신 쿼리 자체에 소유권 조건을 넣어 조회~수정 사이 TOCTOU를 없앤다(IMP-001의
     // `deleteMany({ where: { id, userId } })`와 같은 패턴).
@@ -172,6 +193,15 @@ export async function PATCH(
     })
 
     return { segment, contentVersion: transcript.contentVersion, staleAnalysisCount }
+  }, { timeout: txTimeoutMs, maxWait: TX_MAX_WAIT_MS }).catch((e) => {
+    // 원본 에러는 감싸지 않고 그대로 재던진다 — Prisma P2028은 설정 상한과 경과를 스스로
+    // 알려주므로 그 메시지를 가리면 안 된다(task-019 R3와 같은 원칙). Prisma가 모르는
+    // 값(행 수)만 보탠다. 상한이 동적이라 이 값 없이는 원인 특정이 어렵다.
+    console.warn(
+      `[api/recordings/segments] recording=${id} 전사 수정 트랜잭션 중단 — ` +
+        `segments=${segmentCount} budget=${txTimeoutMs}ms elapsed=${Date.now() - txStartedAt}ms`,
+    )
+    throw e
   })
 
   if (!result) return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })

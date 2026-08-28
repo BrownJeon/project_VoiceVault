@@ -32,6 +32,7 @@ import { prisma } from '@/lib/db'
 import { regenerateRecordingDerivatives } from '@/lib/recordings/derivatives'
 import { chatCompletion } from '@/lib/ai/llmClient'
 import { checkAndCharge } from '@/lib/billing/usageMeter'
+import { resolveRowScaledTxTimeoutMs, TX_MAX_WAIT_MS } from '@/lib/txBudget'
 import { PATCH } from '../route'
 
 const SESSION = { user: { id: 'user-1', email: 'owner@example.com', name: null, role: 'OWNER' } }
@@ -42,7 +43,14 @@ interface TxMock {
   analysis: { count: jest.Mock }
 }
 
+interface TxOptions {
+  timeout?: number
+  maxWait?: number
+}
+
 let tx: TxMock
+/** task-020 — `$transaction`에 실제로 전달된 옵션(전달 여부 자체가 관측 대상이다). */
+let txOptions: TxOptions | undefined
 /** `$transaction` 콜백이 **실행되는 동안** 관찰된 호출 순서 — AC-1(동기성) 검증용. */
 let callsInsideTransaction: string[]
 
@@ -81,7 +89,7 @@ function recordingRow(overrides: Record<string, unknown> = {}) {
   return {
     id: 'rec-1',
     status: 'ANALYZED',
-    transcript: { id: 'tr-1', progressPct: 100 },
+    transcript: { id: 'tr-1', progressPct: 100, _count: { segments: 1000 } },
     speakers: [{ id: 'spk-1' }, { id: 'spk-2' }],
     ...overrides,
   }
@@ -100,10 +108,16 @@ describe('PATCH /api/recordings/[id]/segments/[segmentId]', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     callsInsideTransaction = []
+    txOptions = undefined
     tx = makeTx()
     ;(auth as jest.Mock).mockResolvedValue(SESSION)
     ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(recordingRow())
-    ;(prisma.$transaction as jest.Mock).mockImplementation(async (cb: (t: TxMock) => Promise<unknown>) => cb(tx))
+    ;(prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (t: TxMock) => Promise<unknown>, options?: TxOptions) => {
+        txOptions = options
+        return cb(tx)
+      },
+    )
     ;(regenerateRecordingDerivatives as jest.Mock).mockResolvedValue(undefined)
   })
 
@@ -288,5 +302,66 @@ describe('PATCH /api/recordings/[id]/segments/[segmentId]', () => {
     expect(prisma.qaMessage.update).not.toHaveBeenCalled()
     expect(prisma.qaMessage.updateMany).not.toHaveBeenCalled()
     expect(prisma.qaMessage.deleteMany).not.toHaveBeenCalled()
+  })
+
+  // ── task-020 (REV-019 H-1) 트랜잭션 예산 ──────────────────────────────────
+  describe('task-020 — 긴 녹음에서 Prisma 기본 상한 5초에 걸리지 않는다', () => {
+    /** Prisma 콜백형 트랜잭션의 기본 상한 — 이 값에 기대는 순간 결함이 되살아난다. */
+    const PRISMA_DEFAULT_TX_TIMEOUT_MS = 5_000
+
+    test('$transaction에 timeout·maxWait가 실제로 전달된다 (옵션 자체를 관측)', async () => {
+      await call({ text: '고친 문장' })
+      expect(txOptions).toBeDefined()
+      expect(txOptions?.timeout).toBe(resolveRowScaledTxTimeoutMs(1000))
+      expect(txOptions?.maxWait).toBe(TX_MAX_WAIT_MS)
+      expect(txOptions?.timeout).toBeGreaterThan(PRISMA_DEFAULT_TX_TIMEOUT_MS)
+    })
+
+    test('예산이 세그먼트 수를 따라간다 — 60분(2000행)은 35분(1000행)보다 크다', async () => {
+      await call({ text: '고친 문장' })
+      const at1000 = txOptions?.timeout
+
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(
+        recordingRow({ transcript: { id: 'tr-1', progressPct: 100, _count: { segments: 2000 } } }),
+      )
+      await call({ text: '고친 문장' })
+      expect(txOptions?.timeout).toBe(resolveRowScaledTxTimeoutMs(2000))
+      expect(txOptions?.timeout).toBeGreaterThan(at1000!)
+    })
+
+    test('세그먼트 수는 소유권 조회에 동봉된다 — 예산 산정을 위한 추가 왕복이 없다', async () => {
+      await call({ text: '고친 문장' })
+      const select = (prisma.recording.findFirst as jest.Mock).mock.calls[0][0].select
+      expect(select.transcript.select._count).toEqual({ select: { segments: true } })
+      // 별도 count 쿼리를 도입하면 이 단언이 먼저 깨진다.
+      expect((prisma.recording.findFirst as jest.Mock)).toHaveBeenCalledTimes(1)
+    })
+
+    test('P2028이 나면 원본 에러를 감싸지 않고, Prisma가 모르는 값(행 수·예산)만 로그로 보탠다', async () => {
+      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
+      const original = Object.assign(
+        new Error(
+          'Transaction already closed: A query cannot be executed on an expired transaction. ' +
+            'The timeout for this transaction was 90000 ms, however 91000 ms passed since the start of the transaction.',
+        ),
+        { code: 'P2028' },
+      )
+      ;(prisma.$transaction as jest.Mock).mockRejectedValue(original)
+
+      await expect(call({ text: '고친 문장' })).rejects.toBe(original)
+
+      const line = warnSpy.mock.calls.map((c) => String(c[0])).find((m) => m.includes('전사 수정 트랜잭션 중단'))
+      expect(line).toBeDefined()
+      expect(line).toContain('segments=1000')
+      expect(line).toContain('budget=90000ms')
+      expect(line).toMatch(/elapsed=\d+ms/)
+      warnSpy.mockRestore()
+    })
+
+    test('fullText 재계산은 여전히 트랜잭션 **안**이다 — 예산을 준다고 밖으로 빼지 않았다', async () => {
+      await call({ text: '고친 문장' })
+      // AC-1의 재확인: 예산 도입이 직렬화 불변식을 건드리지 않았다.
+      expect(callsInsideTransaction).toEqual(['segment.updateMany', 'segment.findMany', 'transcript.update'])
+    })
   })
 })

@@ -19,6 +19,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { prisma } from '@/lib/db'
+import { resolveRowScaledTxTimeoutMs, TX_MAX_WAIT_MS } from '@/lib/txBudget'
 import { transcribeChunk, diarize } from '@/lib/whisper/client'
 import {
   mergeChunks,
@@ -34,26 +35,17 @@ import {
 const CHUNK_SEC = 600
 
 /**
- * ── 세그먼트 영속화 트랜잭션 예산 (task-019) ────────────────────────────────
+ * ── 세그먼트 영속화 트랜잭션 (task-019) ─────────────────────────────────────
  *
- * Prisma 대화형 트랜잭션(`$transaction(async tx => ...)`)의 기본 상한은 **5000ms**이고,
- * 커넥션 대기(`maxWait`) 기본값은 **2000ms**다. 둘 다 "요청 1건 안에서 끝나는 짧은 쓰기"를
- * 전제로 정해진 값인데, 이 파이프라인의 마지막 트랜잭션은 35분 녹음 기준 세그먼트 약
- * 1000행을 NAS MariaDB(네트워크 경유)에 쓴다. 실측: 35분 녹음이 `createMany` 디스패치
- * 시점에 이미 8364ms를 써서 P2028로 실패했다.
- *
- * 이번 조치는 두 갈래를 **함께** 쓴다 — 하나만으로는 같은 방식으로 다시 깨진다.
+ * Prisma 콜백형 트랜잭션의 기본 상한 5000ms에 걸려 P2028로 죽던 자리다(35분 녹음이
+ * `createMany` 디스패치 시점에 이미 8364ms 경과). 조치는 두 갈래를 **함께** 쓴다 —
+ * 하나만으로는 같은 방식으로 다시 깨진다.
  *
  * 1. **트랜잭션 안의 작업을 줄인다.** `Speaker` upsert N회(화자 수만큼 순차 왕복)를
  *    트랜잭션 **밖**으로 뺐다. 실패한 쿼리가 `createMany`였으므로 그 8364ms는 전부
  *    "화자 upsert N회 + `deleteMany` 1회"에서 나온 것이다(둘의 비중은 실측하지 못했다).
- *    여기서 원자성을 잃어도 되는 근거는 코드에 있다(아래 "원자성 경계" 참고).
- *    남은 트랜잭션은 쿼리 4개(`deleteMany`+`createMany`+`transcript.update`+
- *    `recording.update`)로 고정되고, 길이에 비례해 커지는 것은 `createMany` 하나뿐이다.
- * 2. **남은 예산을 작업량에서 유도한다.** 고정 상수를 키우면 "기본값이 짧아서 깨졌다"를
- *    "내가 고른 상수가 짧아서 깨졌다"로 바꾸는 것에 지나지 않는다(오늘 세 번 반복된 패턴).
- *    그래서 `client.ts`의 `resolveDiarizeTimeoutMs(durationSec)`와 같은 방식으로 **세그먼트
- *    수에서 상한을 계산**한다 — 작업량이 늘면 예산도 같이 는다.
+ *    남은 트랜잭션은 쿼리 4개로 고정되고, 길이에 비례하는 것은 `createMany` 하나뿐이다.
+ * 2. **남은 예산을 작업량에서 유도한다** — `@/lib/txBudget` 참조(계수의 근거·한계도 거기).
  *
  * `createMany`를 배치로 쪼개는 선택은 하지 **않았다**: 트랜잭션 전체 길이는 그대로인데
  * 왕복만 늘어 오히려 길어진다. 단일 INSERT 크기도 문제 없다(60분·약 2000행이라도 수백 KB
@@ -62,37 +54,27 @@ const CHUNK_SEC = 600
  *
  * ── 원자성 경계 ──────────────────────────────────────────────────────────────
  * 트랜잭션을 아예 없애지는 않았다. 지켜야 하는 불변식은 **"완성되지 않은 세그먼트 집합이
- * 절대 공개되지 않는다"**이고, 공개 게이트는 `Recording.status`/`Transcript.progressPct`다
- * (읽는 쪽 확인: `RecordingDetail.client.tsx`의 `isTranscribed`, `analyze/route.ts`의
- * TRANSCRIBING 409, `segments/[segmentId]/route.ts`의 `progressPct !== 100` 409).
- * 그래서 세그먼트 쓰기와 그 게이트 갱신은 **같은 트랜잭션 안에** 남겨 둔다.
+ * 절대 공개되지 않는다"**(write-then-publish)이고, 세그먼트 쓰기와 게이트 갱신
+ * (`progressPct=100`·`status=TRANSCRIBED`)은 **같은 트랜잭션 안에** 남겨 둔다.
  *
- * 반면 `Speaker` 행은 그 자체로 공개 상태가 아니다 — 화자 UI도 `isTranscribed` 안에서만
- * 렌더링된다. 밖으로 뺄 때의 대가는 **트랜잭션이 실패하면 세그먼트 없는 Speaker 행이
- * 남는다**는 것 하나인데, (a) `@@unique([recordingId, label])` 덕에 재실행 시 같은 행으로
- * upsert되어 중복이 생기지 않고, (b) 녹음 삭제 시 FK CASCADE로 함께 사라지며, (c) 해당
- * 녹음은 `status=FAILED`라 화면에 전사 패널 자체가 뜨지 않는다. 세그먼트 쪽 참조 무결성도
- * 오히려 강해진다 — `TranscriptSegment.speakerId`가 가리킬 `Speaker` 행이 `createMany`
- * 시점에 이미 커밋돼 있다.
+ * **이 불변식에 상호배제 백스톱은 없다**(REV-019 M-4): `runTranscriptionPipeline`은 어떤
+ * 락도 잡지 않는다 — `withUserLock`/`recording:` 락은 파생물 재생성 경로끼리만 줄 세운다.
+ * 정합성은 **전적으로 이 트랜잭션의 커밋 순서**에만 의존한다.
+ *
+ * 반면 `Speaker` 행은 그 자체로 공개 상태가 아니다. 밖으로 뺄 때의 대가는 **트랜잭션이
+ * 실패하면 세그먼트 없는 Speaker 행이 남는다**는 것 하나인데, (a) `@@unique([recordingId,
+ * label])` 덕에 재실행 시 같은 행으로 upsert되어 중복이 안 생기고, (b) 녹음 삭제 시 FK
+ * CASCADE로 사라지며, (c) 해당 녹음은 `status=FAILED`라 화면에 전사 패널이 안 뜬다.
+ * 참조 무결성도 오히려 강해진다 — `TranscriptSegment.speakerId`가 가리킬 `Speaker` 행이
+ * `createMany` 시점에 이미 커밋돼 있다.
+ *
+ * **읽는 쪽 전수 조사(REV-019 §1)에서 확인된 주의점 2건** — 세그먼트 없는 Speaker를 보고도
+ * 해를 끼치는 경로는 없지만, 그중 두 곳이 안전한 이유는 여기 적힌 status 게이트가 **아니다**:
+ *  - `lib/ai/kbSync.ts` — 자신의 `segments.length === 0` 조기 반환으로 안전하다.
+ *  - `lib/vault/noteBuilder.ts` — 자신의 `analyses.length === 0` 조기 반환으로 안전하다.
+ * 즉 이 두 곳의 조기 반환을 "status 게이트가 지켜주니까"라며 걷어내면, 미완성 상태로 vault
+ * 노트·KB 청크가 발행된다. 걷어내기 전에 이 문단을 볼 것.
  */
-const SEGMENT_PERSIST_BASE_TIMEOUT_MS = 60_000
-const SEGMENT_PERSIST_MS_PER_SEGMENT = 30
-/** 상한의 상한 — 예산이 무한정 커져 "사실상 상한 없음"이 되는 것을 막는다. */
-const SEGMENT_PERSIST_MAX_TIMEOUT_MS = 10 * 60 * 1000
-/** 커넥션 풀 대기 상한. 기본 2000ms는 사용자 요청 기준값이고, 이건 이미 수십 분을 쓴
- *  백그라운드 작업이라 커넥션을 30초 더 기다리는 편이 파이프라인 전체를 버리는 것보다 낫다. */
-export const SEGMENT_PERSIST_MAX_WAIT_MS = 30_000
-
-/** 세그먼트 영속화 트랜잭션 상한 — min(10분, 60초 + 세그먼트수×30ms).
- *  `segmentCount`가 유한한 양수가 아니면 기본값으로 떨어진다(`setTimeout(NaN)`류의
- *  "상한이 사실상 0"을 만들지 않기 위함 — task-018 REV-018 L-3과 같은 계열의 함정). */
-export function resolveSegmentPersistTimeoutMs(segmentCount: number): number {
-  if (!Number.isFinite(segmentCount) || segmentCount <= 0) return SEGMENT_PERSIST_BASE_TIMEOUT_MS
-  return Math.min(
-    SEGMENT_PERSIST_MAX_TIMEOUT_MS,
-    SEGMENT_PERSIST_BASE_TIMEOUT_MS + Math.ceil(segmentCount) * SEGMENT_PERSIST_MS_PER_SEGMENT,
-  )
-}
 
 function runProcess(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -226,7 +208,7 @@ export async function runTranscriptionPipeline(recordingId: string, opts: RunPip
       speakerIdByLabel.set(sa.label, speaker.id)
     }
 
-    const persistTimeoutMs = resolveSegmentPersistTimeoutMs(aligned.length)
+    const persistTimeoutMs = resolveRowScaledTxTimeoutMs(aligned.length)
     const persistStartedAt = Date.now()
 
     try {
@@ -260,7 +242,7 @@ export async function runTranscriptionPipeline(recordingId: string, opts: RunPip
             data: { status: 'TRANSCRIBED', durationSec: Math.round(totalDurationSec) },
           })
         },
-        { timeout: persistTimeoutMs, maxWait: SEGMENT_PERSIST_MAX_WAIT_MS },
+        { timeout: persistTimeoutMs, maxWait: TX_MAX_WAIT_MS },
       )
     } catch (e) {
       // 실패 원인 특정에 필요한데 Prisma 에러가 담지 못하는 값만 남긴다(P2028은 설정된
