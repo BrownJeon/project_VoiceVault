@@ -33,6 +33,67 @@ import {
  *  아티팩트/재시도 비용의 절충점(analyst 진행기록 "산출물 1" 표 B). */
 const CHUNK_SEC = 600
 
+/**
+ * ── 세그먼트 영속화 트랜잭션 예산 (task-019) ────────────────────────────────
+ *
+ * Prisma 대화형 트랜잭션(`$transaction(async tx => ...)`)의 기본 상한은 **5000ms**이고,
+ * 커넥션 대기(`maxWait`) 기본값은 **2000ms**다. 둘 다 "요청 1건 안에서 끝나는 짧은 쓰기"를
+ * 전제로 정해진 값인데, 이 파이프라인의 마지막 트랜잭션은 35분 녹음 기준 세그먼트 약
+ * 1000행을 NAS MariaDB(네트워크 경유)에 쓴다. 실측: 35분 녹음이 `createMany` 디스패치
+ * 시점에 이미 8364ms를 써서 P2028로 실패했다.
+ *
+ * 이번 조치는 두 갈래를 **함께** 쓴다 — 하나만으로는 같은 방식으로 다시 깨진다.
+ *
+ * 1. **트랜잭션 안의 작업을 줄인다.** `Speaker` upsert N회(화자 수만큼 순차 왕복)를
+ *    트랜잭션 **밖**으로 뺐다. 실패한 쿼리가 `createMany`였으므로 그 8364ms는 전부
+ *    "화자 upsert N회 + `deleteMany` 1회"에서 나온 것이다(둘의 비중은 실측하지 못했다).
+ *    여기서 원자성을 잃어도 되는 근거는 코드에 있다(아래 "원자성 경계" 참고).
+ *    남은 트랜잭션은 쿼리 4개(`deleteMany`+`createMany`+`transcript.update`+
+ *    `recording.update`)로 고정되고, 길이에 비례해 커지는 것은 `createMany` 하나뿐이다.
+ * 2. **남은 예산을 작업량에서 유도한다.** 고정 상수를 키우면 "기본값이 짧아서 깨졌다"를
+ *    "내가 고른 상수가 짧아서 깨졌다"로 바꾸는 것에 지나지 않는다(오늘 세 번 반복된 패턴).
+ *    그래서 `client.ts`의 `resolveDiarizeTimeoutMs(durationSec)`와 같은 방식으로 **세그먼트
+ *    수에서 상한을 계산**한다 — 작업량이 늘면 예산도 같이 는다.
+ *
+ * `createMany`를 배치로 쪼개는 선택은 하지 **않았다**: 트랜잭션 전체 길이는 그대로인데
+ * 왕복만 늘어 오히려 길어진다. 단일 INSERT 크기도 문제 없다(60분·약 2000행이라도 수백 KB
+ * 규모로, MariaDB `max_allowed_packet` 기본값 16MB에 한참 못 미친다 — 다만 라이브 서버의
+ * 실제 설정값을 조회해 확인하지는 않았다).
+ *
+ * ── 원자성 경계 ──────────────────────────────────────────────────────────────
+ * 트랜잭션을 아예 없애지는 않았다. 지켜야 하는 불변식은 **"완성되지 않은 세그먼트 집합이
+ * 절대 공개되지 않는다"**이고, 공개 게이트는 `Recording.status`/`Transcript.progressPct`다
+ * (읽는 쪽 확인: `RecordingDetail.client.tsx`의 `isTranscribed`, `analyze/route.ts`의
+ * TRANSCRIBING 409, `segments/[segmentId]/route.ts`의 `progressPct !== 100` 409).
+ * 그래서 세그먼트 쓰기와 그 게이트 갱신은 **같은 트랜잭션 안에** 남겨 둔다.
+ *
+ * 반면 `Speaker` 행은 그 자체로 공개 상태가 아니다 — 화자 UI도 `isTranscribed` 안에서만
+ * 렌더링된다. 밖으로 뺄 때의 대가는 **트랜잭션이 실패하면 세그먼트 없는 Speaker 행이
+ * 남는다**는 것 하나인데, (a) `@@unique([recordingId, label])` 덕에 재실행 시 같은 행으로
+ * upsert되어 중복이 생기지 않고, (b) 녹음 삭제 시 FK CASCADE로 함께 사라지며, (c) 해당
+ * 녹음은 `status=FAILED`라 화면에 전사 패널 자체가 뜨지 않는다. 세그먼트 쪽 참조 무결성도
+ * 오히려 강해진다 — `TranscriptSegment.speakerId`가 가리킬 `Speaker` 행이 `createMany`
+ * 시점에 이미 커밋돼 있다.
+ */
+const SEGMENT_PERSIST_BASE_TIMEOUT_MS = 60_000
+const SEGMENT_PERSIST_MS_PER_SEGMENT = 30
+/** 상한의 상한 — 예산이 무한정 커져 "사실상 상한 없음"이 되는 것을 막는다. */
+const SEGMENT_PERSIST_MAX_TIMEOUT_MS = 10 * 60 * 1000
+/** 커넥션 풀 대기 상한. 기본 2000ms는 사용자 요청 기준값이고, 이건 이미 수십 분을 쓴
+ *  백그라운드 작업이라 커넥션을 30초 더 기다리는 편이 파이프라인 전체를 버리는 것보다 낫다. */
+export const SEGMENT_PERSIST_MAX_WAIT_MS = 30_000
+
+/** 세그먼트 영속화 트랜잭션 상한 — min(10분, 60초 + 세그먼트수×30ms).
+ *  `segmentCount`가 유한한 양수가 아니면 기본값으로 떨어진다(`setTimeout(NaN)`류의
+ *  "상한이 사실상 0"을 만들지 않기 위함 — task-018 REV-018 L-3과 같은 계열의 함정). */
+export function resolveSegmentPersistTimeoutMs(segmentCount: number): number {
+  if (!Number.isFinite(segmentCount) || segmentCount <= 0) return SEGMENT_PERSIST_BASE_TIMEOUT_MS
+  return Math.min(
+    SEGMENT_PERSIST_MAX_TIMEOUT_MS,
+    SEGMENT_PERSIST_BASE_TIMEOUT_MS + Math.ceil(segmentCount) * SEGMENT_PERSIST_MS_PER_SEGMENT,
+  )
+}
+
 function runProcess(cmd: string, args: string[], timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const proc = spawn(cmd, args, { timeout: timeoutMs })
@@ -154,43 +215,73 @@ export async function runTranscriptionPipeline(recordingId: string, opts: RunPip
     const speakerAssignments = assignSpeakerColors(usedLabels)
     const fullText = buildFullText(merged)
 
-    await prisma.$transaction(async (tx) => {
-      const speakerIdByLabel = new Map<string, string>()
-      for (const sa of speakerAssignments) {
-        const speaker = await tx.speaker.upsert({
-          where: { recordingId_label: { recordingId, label: sa.label } },
-          update: { colorHex: sa.colorHex },
-          create: { recordingId, label: sa.label, colorHex: sa.colorHex },
-        })
-        speakerIdByLabel.set(sa.label, speaker.id)
-      }
-
-      // 재시도 등으로 파이프라인이 다시 돌 경우를 대비해 기존 세그먼트를 지우고
-      // 다시 생성한다 — seq/오프셋이 재실행마다 달라질 수 있어 upsert보다 안전.
-      await tx.transcriptSegment.deleteMany({ where: { transcriptId: transcript.id } })
-      if (aligned.length > 0) {
-        await tx.transcriptSegment.createMany({
-          data: aligned.map((seg) => ({
-            transcriptId: transcript.id,
-            speakerId: seg.speakerLabel ? (speakerIdByLabel.get(seg.speakerLabel) ?? null) : null,
-            seq: seg.seq,
-            startSec: seg.startSec,
-            endSec: seg.endSec,
-            text: seg.text,
-          })),
-        })
-      }
-
-      await tx.transcript.update({
-        where: { id: transcript.id },
-        data: { fullText, language: detectedLanguage ?? null, progressPct: 100 },
+    // 트랜잭션 **밖**에서 먼저 — 근거는 위 "트랜잭션 예산"·"원자성 경계" 주석.
+    const speakerIdByLabel = new Map<string, string>()
+    for (const sa of speakerAssignments) {
+      const speaker = await prisma.speaker.upsert({
+        where: { recordingId_label: { recordingId, label: sa.label } },
+        update: { colorHex: sa.colorHex },
+        create: { recordingId, label: sa.label, colorHex: sa.colorHex },
       })
+      speakerIdByLabel.set(sa.label, speaker.id)
+    }
 
-      await tx.recording.update({
-        where: { id: recordingId },
-        data: { status: 'TRANSCRIBED', durationSec: Math.round(totalDurationSec) },
-      })
-    })
+    const persistTimeoutMs = resolveSegmentPersistTimeoutMs(aligned.length)
+    const persistStartedAt = Date.now()
+
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          // 재시도 등으로 파이프라인이 다시 돌 경우를 대비해 기존 세그먼트를 지우고
+          // 다시 생성한다 — seq/오프셋이 재실행마다 달라질 수 있어 upsert보다 안전.
+          await tx.transcriptSegment.deleteMany({ where: { transcriptId: transcript.id } })
+          if (aligned.length > 0) {
+            await tx.transcriptSegment.createMany({
+              data: aligned.map((seg) => ({
+                transcriptId: transcript.id,
+                speakerId: seg.speakerLabel ? (speakerIdByLabel.get(seg.speakerLabel) ?? null) : null,
+                seq: seg.seq,
+                startSec: seg.startSec,
+                endSec: seg.endSec,
+                text: seg.text,
+              })),
+            })
+          }
+
+          // 세그먼트 쓰기 **뒤에** 게이트를 연다(write-then-publish). 이 순서가 곧 위
+          // "원자성 경계"가 지키는 불변식이다 — 순서를 바꾸면 완성 전 상태가 공개된다.
+          await tx.transcript.update({
+            where: { id: transcript.id },
+            data: { fullText, language: detectedLanguage ?? null, progressPct: 100 },
+          })
+
+          await tx.recording.update({
+            where: { id: recordingId },
+            data: { status: 'TRANSCRIBED', durationSec: Math.round(totalDurationSec) },
+          })
+        },
+        { timeout: persistTimeoutMs, maxWait: SEGMENT_PERSIST_MAX_WAIT_MS },
+      )
+    } catch (e) {
+      // 실패 원인 특정에 필요한데 Prisma 에러가 담지 못하는 값만 남긴다(P2028은 설정된
+      // 상한과 경과 시간을 스스로 알려주지만 **세그먼트 수**는 모른다). 에러 자체는
+      // 감싸지 않고 그대로 재던진다 — 이번 결함이 즉시 특정된 근거가 Prisma의 원문
+      // 메시지였으므로 그것을 가리면 안 된다(task-019 R3).
+      console.warn(
+        `[whisper/pipeline] recording=${recordingId} 세그먼트 저장 트랜잭션 중단 — ` +
+          `segments=${aligned.length} speakers=${speakerAssignments.length} ` +
+          `budget=${persistTimeoutMs}ms elapsed=${Date.now() - persistStartedAt}ms`,
+      )
+      throw e
+    }
+
+    // 예산 계수(60초+30ms/세그먼트)는 실측 데이터가 없는 상태에서 정한 값이다. 이 줄이
+    // 그 데이터를 만든다 — 다음 라운드가 추측 대신 이 로그로 계수를 조정할 수 있다.
+    console.info(
+      `[whisper/pipeline] recording=${recordingId} 세그먼트 저장 완료 — ` +
+        `segments=${aligned.length} speakers=${speakerAssignments.length} ` +
+        `elapsed=${Date.now() - persistStartedAt}ms budget=${persistTimeoutMs}ms`,
+    )
   } catch (e) {
     // task-015 IMP-001 — 사용자가 처리 도중 녹음을 삭제하면(DELETE /api/recordings/[id])
     // 이 파이프라인의 다음 DB 쓰기가 반드시 실패한다: 진행률 갱신은 "레코드 없음"(P2025),
