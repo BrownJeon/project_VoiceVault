@@ -1,26 +1,94 @@
 @import "tailwindcss";
 
+/**
+ * task-023 항목3 — 시맨틱 색 토큰.
+ *
+ * 이전에는 body만 `prefers-color-scheme: dark`에서 뒤집고 화면 마크업은 전부
+ * `bg-white`/`text-neutral-600` 같은 라이트 전용 하드코딩이라, 다크모드 단말에서
+ * 검은 배경 위에 흰 카드·회색 글씨가 그대로 남아 읽을 수 없었다.
+ *
+ * 값 캐리어(`--surface` 등)와 Tailwind 테마 변수(`--color-surface` 등)를 분리한 이유:
+ * `@theme`는 미디어쿼리 안에서 재정의할 수 없다. `@theme inline`이 유틸리티에
+ * `var(--surface)` 참조를 그대로 인라인하므로, 아래 `@media`의 `:root` 재정의만으로
+ * 모든 유틸리티가 다크 값으로 따라온다.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* 네이티브 위젯(스크롤바·date picker·기본 폼 컨트롤)도 테마를 따르게 한다. */
+  color-scheme: light dark;
+
+  --surface: #ffffff;
+  --surface-muted: #f5f5f5;
+  /* 토큰 표에 없는 보조 값 — `bg-surface-muted` 요소 위의 hover 한 단계. */
+  --surface-hover: #e5e5e5;
+  --fg: #171717;
+  --fg-muted: #525252;
+  --fg-subtle: #737373;
+  --border: #e5e5e5;
+  --accent: #171717;
+  --accent-fg: #ffffff;
+
+  /* 기존 이름 유지 — 값은 토큰과 일치시킨다(어긋나면 body만 다른 색이 된다). */
+  --background: var(--surface);
+  --foreground: var(--fg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #171717;
+    --surface-muted: #262626;
+    --surface-hover: #333333;
+    --fg: #e5e5e5;
+    --fg-muted: #a3a3a3;
+    --fg-subtle: #8f8f8f;
+    --border: #3f3f46;
+    --accent: #e5e5e5;
+    --accent-fg: #171717;
+  }
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-hover: var(--surface-hover);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/**
+ * 입력 요소 기본값 — 사용자 요구가 정확히 지목한 대상("모든 입력창 바탕이 흰색").
+ * 마크업에도 `bg-surface text-fg`를 전부 붙였지만, 여기 base 레이어에 기본값을 둬서
+ * 앞으로 새로 추가되는 입력 요소가 클래스를 빠뜨려도 흰 바탕으로 돌아가지 않게 한다.
+ * `@layer base`라 유틸리티 클래스(utilities 레이어)가 언제나 이 값을 이긴다.
+ *
+ * checkbox/radio/range는 제외한다 — 네이티브 위젯이라 background-color를 강제하면
+ * 브라우저 기본 렌더링이 깨진다. 그쪽은 위 `color-scheme`이 처리한다.
+ */
+@layer base {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    background-color: var(--surface);
+    color: var(--fg);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--fg-subtle);
+  }
 }

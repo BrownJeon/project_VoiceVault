@@ -28,7 +28,7 @@ function GoogleLink({ href }: { href: string }) {
   return (
     <a
       href={href}
-      className="flex w-full items-center justify-center gap-3 rounded-md border border-neutral-300 bg-white px-4 py-2.5 text-sm font-medium text-neutral-800 shadow-sm transition hover:bg-neutral-50"
+      className="flex w-full items-center justify-center gap-3 rounded-md border border-border bg-surface px-4 py-2.5 text-sm font-medium text-fg shadow-sm transition hover:bg-surface-muted"
     >
       <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden focusable="false">
         <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -54,7 +54,7 @@ function LoginBody() {
   return (
     <>
       {message && (
-        <div role="alert" className="w-full rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="w-full rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {message}
         </div>
       )}
@@ -66,17 +66,17 @@ function LoginBody() {
 export default function LoginPage() {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4">
-      <div className="flex w-full max-w-sm flex-col items-center gap-6 rounded-xl border border-neutral-200 bg-white p-8 shadow-sm">
+      <div className="flex w-full max-w-sm flex-col items-center gap-6 rounded-xl border border-border bg-surface p-8 shadow-sm">
         <div className="flex flex-col items-center gap-1 text-center">
           <h1 className="text-xl font-semibold tracking-tight">VoiceVault</h1>
-          <p className="text-sm text-neutral-500">녹음 전사 · 템플릿 AI 분석 · 지식저장소</p>
+          <p className="text-sm text-fg-subtle">녹음 전사 · 템플릿 AI 분석 · 지식저장소</p>
         </div>
 
         <Suspense fallback={<GoogleLink href={GOOGLE_AUTH_PATH} />}>
           <LoginBody />
         </Suspense>
 
-        <p className="text-center text-xs text-neutral-400">
+        <p className="text-center text-xs text-fg-subtle">
           초대받은 사용자만 신규 가입할 수 있습니다. 처음 로그인하면 초대코드를 입력하는 화면으로 이동합니다.
         </p>
       </div>

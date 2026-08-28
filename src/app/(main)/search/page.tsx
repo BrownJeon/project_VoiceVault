@@ -54,11 +54,11 @@ export default function SearchPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">검색</h1>
+      <h1 className="text-xl font-semibold text-fg">검색</h1>
 
       <form onSubmit={handleSubmit} className="flex gap-2">
         <input
-          className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="제목·주제·목적·이슈·전사 내용에서 검색"
@@ -66,32 +66,32 @@ export default function SearchPage() {
         <button
           type="submit"
           disabled={loading || !q.trim()}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {loading ? '검색 중…' : '검색'}
         </button>
       </form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {mode && results && (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-fg-subtle">
           {results.length}건 · {mode === 'fulltext' ? 'FULLTEXT 검색' : 'LIKE 검색(짧은 검색어 또는 FULLTEXT 결과 없음)'}
         </p>
       )}
-      {results && results.length === 0 && !error && <p className="text-sm text-neutral-500">결과가 없습니다.</p>}
+      {results && results.length === 0 && !error && <p className="text-sm text-fg-subtle">결과가 없습니다.</p>}
 
       {results && results.length > 0 && (
         <ul className="flex flex-col gap-3">
           {results.map((r) => (
-            <li key={r.recordingId} className="rounded-lg border border-neutral-200 bg-white p-4">
+            <li key={r.recordingId} className="rounded-lg border border-border bg-surface p-4">
               <div className="flex items-center gap-2">
-                <Link href={`/recordings/${r.recordingId}`} className="font-medium text-neutral-900 hover:underline">
+                <Link href={`/recordings/${r.recordingId}`} className="font-medium text-fg hover:underline">
                   {r.title}
                 </Link>
-                <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">{r.status}</span>
-                {r.notebook && <span className="text-xs text-neutral-500">{r.notebook.name}</span>}
+                <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{r.status}</span>
+                {r.notebook && <span className="text-xs text-fg-subtle">{r.notebook.name}</span>}
               </div>
-              {r.snippet && <p className="mt-1 text-sm text-neutral-600">{r.snippet}</p>}
+              {r.snippet && <p className="mt-1 text-sm text-fg-muted">{r.snippet}</p>}
             </li>
           ))}
         </ul>

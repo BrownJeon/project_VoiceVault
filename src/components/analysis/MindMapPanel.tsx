@@ -50,12 +50,12 @@ export default function MindMapPanel({ recordingId, analysisId, initialTree, sta
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-neutral-100 bg-neutral-50 p-3">
+    <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-3">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-neutral-500">
+        <h4 className="text-xs font-semibold text-fg-muted">
           마인드맵
           {stale && tree && (
-            <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+            <span className="ml-2 rounded-full bg-amber-50 dark:bg-amber-950 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
               수정 전 전사 기준
             </span>
           )}
@@ -64,20 +64,21 @@ export default function MindMapPanel({ recordingId, analysisId, initialTree, sta
           type="button"
           disabled={generating}
           onClick={() => void generate()}
-          className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700 disabled:opacity-50"
+          className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted disabled:opacity-50"
         >
           {generating ? '생성 중…' : tree ? '다시 생성' : '마인드맵 생성'}
         </button>
       </div>
 
-      {error && <p className="text-xs text-red-600">{error}</p>}
+      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
 
       {tree ? (
-        <div className="rounded-md bg-white p-3">
+        <div className="rounded-md bg-surface p-3">
           <MindMapTreeView node={tree} />
         </div>
       ) : (
-        !generating && <p className="text-xs text-neutral-400">아직 생성된 마인드맵이 없습니다.</p>
+        // 이 패널 루트가 bg-surface-muted라 fg-subtle은 라이트에서 4.35:1(AA 미달)이다.
+        !generating && <p className="text-xs text-fg-muted">아직 생성된 마인드맵이 없습니다.</p>
       )}
     </div>
   )

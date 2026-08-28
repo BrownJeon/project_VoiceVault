@@ -9,6 +9,7 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import BackLink from '@/components/nav/BackLink'
 
 export default function RecordingUploadPage() {
   const router = useRouter()
@@ -49,11 +50,14 @@ export default function RecordingUploadPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">녹음 업로드</h1>
+      <div className="flex flex-col gap-1">
+        <BackLink href="/recordings" label="녹음 목록" />
+        <h1 className="text-xl font-semibold text-fg">녹음 업로드</h1>
+      </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">녹음 파일</span>
+          <span className="font-medium text-fg-muted">녹음 파일</span>
           <input
             type="file"
             accept="audio/*,video/mp4"
@@ -63,9 +67,9 @@ export default function RecordingUploadPage() {
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">제목 (선택)</span>
+          <span className="font-medium text-fg-muted">제목 (선택)</span>
           <input
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="비워두면 파일명을 사용합니다"
@@ -73,24 +77,24 @@ export default function RecordingUploadPage() {
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">화자 수 (선택)</span>
+          <span className="font-medium text-fg-muted">화자 수 (선택)</span>
           <input
             type="number"
             min={1}
             max={20}
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={numSpeakers}
             onChange={(e) => setNumSpeakers(e.target.value)}
             placeholder="정확히 알면 화자분리 정확도가 크게 올라갑니다"
           />
         </label>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         <button
           type="submit"
           disabled={uploading}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {uploading ? '업로드 중…' : '업로드 및 전사 시작'}
         </button>

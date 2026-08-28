@@ -29,7 +29,7 @@ function isPastExpiry(expiresAt: Date | null): boolean {
 function UnavailableMessage({ reason }: { reason: string }) {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-2 px-4 py-20">
-      <p className="text-sm text-neutral-500">{reason}</p>
+      <p className="text-sm text-fg-subtle">{reason}</p>
     </main>
   )
 }
@@ -64,17 +64,17 @@ export default async function SharedRecordingPage({ params }: { params: Promise<
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-700">
+      <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 px-4 py-2 text-xs text-amber-700 dark:text-amber-300">
         공유 링크로 열람 중인 읽기 전용 페이지입니다. 로그인이 필요하지 않습니다.
       </div>
 
       <div>
-        <h1 className="text-xl font-semibold text-neutral-900">{recording.title}</h1>
-        <p className="text-sm text-neutral-500">{formatKst(recording.createdAt)}</p>
+        <h1 className="text-xl font-semibold text-fg">{recording.title}</h1>
+        <p className="text-sm text-fg-subtle">{formatKst(recording.createdAt)}</p>
       </div>
 
       {recording.analyses.length === 0 && (
-        <p className="rounded-md border border-neutral-200 bg-white px-4 py-3 text-sm text-neutral-500">
+        <p className="rounded-md border border-border bg-surface px-4 py-3 text-sm text-fg-subtle">
           아직 완료된 분석 결과가 없습니다.
         </p>
       )}
@@ -82,19 +82,19 @@ export default async function SharedRecordingPage({ params }: { params: Promise<
       {recording.analyses.map((a) => {
         const mindMap = mindMapByAnalysisId.get(a.id)
         return (
-          <section key={a.id} className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5">
+          <section key={a.id} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
             <div>
-              <h2 className="text-sm font-semibold text-neutral-900">{a.template.name}</h2>
-              <p className="text-xs text-neutral-500">{formatKst(a.createdAt)}</p>
+              <h2 className="text-sm font-semibold text-fg">{a.template.name}</h2>
+              <p className="text-xs text-fg-subtle">{formatKst(a.createdAt)}</p>
             </div>
 
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-neutral-50 p-3 text-xs text-neutral-800">
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
               {JSON.stringify(a.resultJson, null, 2)}
             </pre>
 
             {mindMap && (
-              <div className="border-t border-neutral-100 pt-3">
-                <h3 className="mb-2 text-xs font-semibold text-neutral-500">마인드맵</h3>
+              <div className="border-t border-border pt-3">
+                <h3 className="mb-2 text-xs font-semibold text-fg-subtle">마인드맵</h3>
                 <MindMapTreeView node={mindMap.dataJson as unknown as MindMapTreeNode} />
               </div>
             )}

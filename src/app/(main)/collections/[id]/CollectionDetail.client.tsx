@@ -126,7 +126,7 @@ export default function CollectionDetail({ id }: { id: string }) {
   if (deleted) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-neutral-600">
+        <p className="text-sm text-fg-muted">
           컬렉션이 삭제되었습니다. <Link href="/collections" className="underline">목록으로</Link>
         </p>
       </main>
@@ -135,18 +135,18 @@ export default function CollectionDetail({ id }: { id: string }) {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">스마트 컬렉션</h1>
+      <h1 className="text-xl font-semibold text-fg">스마트 컬렉션</h1>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {(!collection || !filter) && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {(!collection || !filter) && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
 
       {collection && filter && (
         <>
-          <div className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
+          <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-neutral-700">이름</span>
+              <span className="font-medium text-fg-muted">이름</span>
               <input
-                className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="rounded-md border border-border px-3 py-2 text-sm"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -159,7 +159,7 @@ export default function CollectionDetail({ id }: { id: string }) {
                 type="button"
                 disabled={saving}
                 onClick={save}
-                className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
               >
                 저장
               </button>
@@ -167,7 +167,7 @@ export default function CollectionDetail({ id }: { id: string }) {
                 type="button"
                 disabled={saving}
                 onClick={remove}
-                className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-600 disabled:opacity-50"
+                className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
               >
                 컬렉션 삭제
               </button>
@@ -175,18 +175,18 @@ export default function CollectionDetail({ id }: { id: string }) {
           </div>
 
           <div className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-neutral-900">조건에 매칭되는 녹음 {recordings ? `(${recordings.length})` : ''}</h2>
-            {recordingsError && <p className="text-sm text-red-600">{recordingsError}</p>}
-            {!recordings && !recordingsError && <p className="text-sm text-neutral-500">불러오는 중…</p>}
-            {recordings && recordings.length === 0 && <p className="text-sm text-neutral-500">조건에 맞는 녹음이 없습니다.</p>}
+            <h2 className="text-sm font-semibold text-fg">조건에 매칭되는 녹음 {recordings ? `(${recordings.length})` : ''}</h2>
+            {recordingsError && <p className="text-sm text-red-600 dark:text-red-400">{recordingsError}</p>}
+            {!recordings && !recordingsError && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
+            {recordings && recordings.length === 0 && <p className="text-sm text-fg-subtle">조건에 맞는 녹음이 없습니다.</p>}
             <ul className="flex flex-col gap-2">
               {recordings?.map((r) => (
-                <li key={r.recordingId} className="rounded-lg border border-neutral-200 bg-white p-3">
-                  <Link href={`/recordings/${r.recordingId}`} className="font-medium text-neutral-900 hover:underline">
+                <li key={r.recordingId} className="rounded-lg border border-border bg-surface p-3">
+                  <Link href={`/recordings/${r.recordingId}`} className="font-medium text-fg hover:underline">
                     {r.title}
                   </Link>
-                  <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">{r.status}</span>
-                  {r.notebook && <span className="ml-2 text-xs text-neutral-500">{r.notebook.name}</span>}
+                  <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{r.status}</span>
+                  {r.notebook && <span className="ml-2 text-xs text-fg-subtle">{r.notebook.name}</span>}
                 </li>
               ))}
             </ul>

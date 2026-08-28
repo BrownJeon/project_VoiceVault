@@ -163,18 +163,18 @@ export default function TagsPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div>
-        <h1 className="text-xl font-semibold text-neutral-900">태그</h1>
-        <p className="mt-1 text-sm text-neutral-500">
+        <h1 className="text-xl font-semibold text-fg">태그</h1>
+        <p className="mt-1 text-sm text-fg-subtle">
           여기서 바꾼 이름·삭제는 이 태그를 쓰는 모든 녹음·지식소스에 함께 반영됩니다. 특정 녹음에만
           붙이거나 떼는 것은 녹음 상세 화면에서 합니다.
         </p>
       </div>
 
-      <form onSubmit={handleCreate} className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-4 sm:flex-row sm:items-end">
+      <form onSubmit={handleCreate} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 sm:flex-row sm:items-end">
         <label className="flex flex-1 flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">새 태그 이름</span>
+          <span className="font-medium text-fg-muted">새 태그 이름</span>
           <input
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="예: 회의록"
@@ -183,17 +183,17 @@ export default function TagsPage() {
         <button
           type="submit"
           disabled={creating}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {creating ? '만드는 중…' : '만들기'}
         </button>
-        {createError && <p className="text-sm text-red-600 sm:basis-full">{createError}</p>}
+        {createError && <p className="text-sm text-red-600 dark:text-red-400 sm:basis-full">{createError}</p>}
       </form>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!tags && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!tags && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
       {tags && tags.length === 0 && (
-        <p className="text-sm text-neutral-500">아직 태그가 없습니다. 위에서 만들거나, 녹음 상세에서 추천 태그를 부착해 보세요.</p>
+        <p className="text-sm text-fg-subtle">아직 태그가 없습니다. 위에서 만들거나, 녹음 상세에서 추천 태그를 부착해 보세요.</p>
       )}
 
       {tags && tags.length > 0 && (
@@ -202,15 +202,15 @@ export default function TagsPage() {
             const draft = drafts[t.id] ?? t.name
             const busy = busyId === t.id
             return (
-              <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-neutral-200 bg-white p-4">
+              <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
                 <input
-                  className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                  className="rounded-md border border-border px-3 py-2 text-sm"
                   value={draft}
                   aria-label={`${t.name} 태그 이름`}
                   onChange={(e) => setDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs text-neutral-500">
+                  <span className="text-xs text-fg-subtle">
                     녹음 {t._count.recordings}개 · 지식소스 {t._count.knowledgeSources}개
                   </span>
                   <div className="flex gap-2">
@@ -218,7 +218,7 @@ export default function TagsPage() {
                       type="button"
                       disabled={busy || !draft.trim() || draft.trim() === t.name}
                       onClick={() => void rename(t)}
-                      className="rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                      className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-50"
                     >
                       이름 저장
                     </button>
@@ -227,7 +227,7 @@ export default function TagsPage() {
                       disabled={busy}
                       onClick={() => void remove(t)}
                       aria-label={`${t.name} 태그 삭제`}
-                      className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-600 disabled:opacity-50"
+                      className="rounded-md border border-red-300 dark:border-red-700 px-3 py-1.5 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
                     >
                       삭제
                     </button>

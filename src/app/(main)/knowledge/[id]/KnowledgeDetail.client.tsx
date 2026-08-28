@@ -176,8 +176,8 @@ export default function KnowledgeDetail({ id }: { id: string }) {
   if (deleted) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-neutral-600">지식이 삭제되었습니다.</p>
-        <Link href="/knowledge" className="self-start text-sm font-medium text-neutral-900 underline">
+        <p className="text-sm text-fg-muted">지식이 삭제되었습니다.</p>
+        <Link href="/knowledge" className="self-start text-sm font-medium text-fg underline">
           지식 목록으로
         </Link>
       </main>
@@ -187,29 +187,29 @@ export default function KnowledgeDetail({ id }: { id: string }) {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-neutral-900">지식</h1>
-        <Link href="/knowledge" className="text-sm text-neutral-500 hover:underline">
+        <h1 className="text-xl font-semibold text-fg">지식</h1>
+        <Link href="/knowledge" className="text-sm text-fg-subtle hover:underline">
           목록으로
         </Link>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!source && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!source && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
 
       {source && (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
             <SourceTypeBadge sourceType={source.sourceType} originRef={source.originRef} />
             <span>{new Date(source.createdAt).toLocaleDateString('ko-KR')}</span>
           </div>
 
-          {notice && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
+          {notice && <p className="rounded-md bg-emerald-50 dark:bg-emerald-950 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">{notice}</p>}
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-neutral-700">제목</span>
+              <span className="font-medium text-fg-muted">제목</span>
               <input
-                className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="rounded-md border border-border px-3 py-2 text-sm"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required
@@ -217,9 +217,9 @@ export default function KnowledgeDetail({ id }: { id: string }) {
             </label>
 
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-neutral-700">본문</span>
+              <span className="font-medium text-fg-muted">본문</span>
               <textarea
-                className="min-h-[320px] rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="min-h-[320px] rounded-md border border-border px-3 py-2 text-sm"
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 required
@@ -227,9 +227,9 @@ export default function KnowledgeDetail({ id }: { id: string }) {
             </label>
 
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-neutral-700">노트북 (선택)</span>
+              <span className="font-medium text-fg-muted">노트북 (선택)</span>
               <select
-                className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="rounded-md border border-border px-3 py-2 text-sm"
                 value={notebookId}
                 onChange={(e) => setNotebookId(e.target.value)}
               >
@@ -243,9 +243,9 @@ export default function KnowledgeDetail({ id }: { id: string }) {
             </label>
 
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-neutral-700">태그 (쉼표로 구분, 비우면 전체 해제)</span>
+              <span className="font-medium text-fg-muted">태그 (쉼표로 구분, 비우면 전체 해제)</span>
               <input
-                className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="rounded-md border border-border px-3 py-2 text-sm"
                 value={tagNames}
                 onChange={(e) => setTagNames(e.target.value)}
                 placeholder="예: 참고자료, 회의"
@@ -256,7 +256,7 @@ export default function KnowledgeDetail({ id }: { id: string }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
               >
                 {saving ? '저장 중…' : '변경 저장'}
               </button>
@@ -264,7 +264,7 @@ export default function KnowledgeDetail({ id }: { id: string }) {
                 type="button"
                 onClick={remove}
                 disabled={saving}
-                className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-600 disabled:opacity-50"
+                className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
               >
                 지식 삭제
               </button>

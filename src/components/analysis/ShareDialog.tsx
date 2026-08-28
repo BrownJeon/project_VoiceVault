@@ -188,21 +188,21 @@ export default function ShareDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onClose}>
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-lg bg-white p-5"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-lg bg-surface p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-neutral-900">공유</h2>
-          <button type="button" onClick={onClose} className="text-sm text-neutral-400 hover:text-neutral-600">
+          <h2 className="text-sm font-semibold text-fg">공유</h2>
+          <button type="button" onClick={onClose} className="text-sm text-fg-subtle hover:text-fg-muted">
             닫기
           </button>
         </div>
 
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-neutral-700">공유할 분석 결과</span>
+            <span className="font-medium text-fg-muted">공유할 분석 결과</span>
             <select
-              className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              className="rounded-md border border-border px-3 py-2 text-sm"
               value={analysisId}
               onChange={(e) => {
                 setAnalysisId(e.target.value)
@@ -218,20 +218,20 @@ export default function ShareDialog({
           </label>
 
           <div className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-neutral-700">채널</span>
+            <span className="font-medium text-fg-muted">채널</span>
             <div className="flex flex-wrap gap-2">
-              <span className="rounded-md border border-neutral-900 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white">
+              <span className="rounded-md border border-accent bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg">
                 이메일
               </span>
-              <span className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs text-neutral-400" title="준비 중">
+              <span className="rounded-md border border-border px-3 py-1.5 text-xs text-fg-subtle" title="준비 중">
                 텔레그램 (준비 중)
               </span>
-              <span className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs text-neutral-400" title="준비 중">
+              <span className="rounded-md border border-border px-3 py-1.5 text-xs text-fg-subtle" title="준비 중">
                 카카오 (준비 중)
               </span>
             </div>
             {emailEnabled === false && (
-              <p className="text-xs text-amber-600">서버에 메일 발송(SMTP)이 설정되어 있지 않습니다.</p>
+              <p className="text-xs text-amber-600 dark:text-amber-400">서버에 메일 발송(SMTP)이 설정되어 있지 않습니다.</p>
             )}
           </div>
 
@@ -239,38 +239,43 @@ export default function ShareDialog({
             type="button"
             disabled={!analysisId || previewing}
             onClick={() => void runPreview()}
-            className="self-start rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-700 disabled:opacity-50"
+            className="self-start rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted disabled:opacity-50"
           >
             {previewing ? '미리보기 생성 중…' : 'AI 포맷 미리보기'}
           </button>
-          {previewError && <p className="text-xs text-red-600">{previewError}</p>}
+          {previewError && <p className="text-xs text-red-600 dark:text-red-400">{previewError}</p>}
           {preview && (
-            <div className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-3">
-              <p className="text-xs font-semibold text-neutral-600">제목: {preview.subject}</p>
+            <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-3">
+              <p className="text-xs font-semibold text-fg-muted">제목: {preview.subject}</p>
               <div
-                className="max-h-64 overflow-auto rounded-md bg-white p-3 text-xs text-neutral-800"
+                className="max-h-64 overflow-auto rounded-md bg-[#ffffff] p-3 text-xs text-[#171717] [color-scheme:light]"
                 // 발신 전 미리보기 — 이 HTML은 우리 서버(formatter.ts)가 LLM으로 생성한 값이며,
                 // 여기서는 오직 요청한 소유자 본인에게만 렌더된다(임의 방문자 노출 없음).
+                //
+                // task-023 항목3 — 여기만 의도적으로 토큰을 쓰지 않고 흰 배경에 고정한다.
+                // 이건 "수신자 메일함에서 어떻게 보이는가"의 미리보기이고, 메일 HTML은
+                // 자체 인라인 색(대개 어두운 글자)을 들고 온다. 다크모드에서 이 칸까지
+                // 어둡게 뒤집으면 어두운 글자 위에 어두운 배경이 겹쳐 되레 안 보인다.
                 dangerouslySetInnerHTML={{ __html: preview.html }}
               />
             </div>
           )}
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-neutral-700">수신자 이메일</span>
+            <span className="font-medium text-fg-muted">수신자 이메일</span>
             <input
               type="email"
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
               placeholder="recipient@example.com"
-              className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              className="rounded-md border border-border px-3 py-2 text-sm"
             />
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-neutral-700">만료일</span>
+            <span className="font-medium text-fg-muted">만료일</span>
             <select
-              className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              className="rounded-md border border-border px-3 py-2 text-sm"
               value={expiresInDays}
               onChange={(e) => setExpiresInDays(e.target.value as typeof expiresInDays)}
             >
@@ -282,31 +287,31 @@ export default function ShareDialog({
             </select>
           </label>
 
-          {sendError && <p className="text-sm text-red-600">{sendError}</p>}
-          {sendOk && <p className="text-sm text-green-700">{sendOk}</p>}
+          {sendError && <p className="text-sm text-red-600 dark:text-red-400">{sendError}</p>}
+          {sendOk && <p className="text-sm text-green-700 dark:text-green-300">{sendOk}</p>}
 
           <button
             type="button"
             disabled={sending || !analysisId || !recipient.trim()}
             onClick={() => void runSend()}
-            className="self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+            className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
           >
             {sending ? '발송 중…' : '이메일로 발송'}
           </button>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-neutral-100 pt-3">
-          <h3 className="text-xs font-semibold text-neutral-500">기존 공유 링크</h3>
-          {listError && <p className="text-xs text-red-600">{listError}</p>}
-          {shareLinks.length === 0 && <p className="text-xs text-neutral-400">공유 링크가 없습니다.</p>}
+        <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <h3 className="text-xs font-semibold text-fg-subtle">기존 공유 링크</h3>
+          {listError && <p className="text-xs text-red-600 dark:text-red-400">{listError}</p>}
+          {shareLinks.length === 0 && <p className="text-xs text-fg-subtle">공유 링크가 없습니다.</p>}
           {shareLinks.map((l) => {
             const revoked = Boolean(l.revokedAt)
             const expired = isExpired(l.expiresAt)
             return (
-              <div key={l.id} className="flex items-center justify-between gap-2 rounded-md border border-neutral-200 px-3 py-2">
+              <div key={l.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
                 <div className="min-w-0">
-                  <p className="truncate text-xs text-neutral-700">{l.url}</p>
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="truncate text-xs text-fg-muted">{l.url}</p>
+                  <p className="text-[11px] text-fg-subtle">
                     {revoked ? '폐기됨' : expired ? '만료됨' : l.expiresAt ? `만료: ${l.expiresAt}` : '만료 없음'}
                   </p>
                 </div>
@@ -314,7 +319,7 @@ export default function ShareDialog({
                   <button
                     type="button"
                     onClick={() => void revoke(l.id)}
-                    className="shrink-0 rounded-md border border-neutral-300 px-2 py-1 text-xs text-neutral-600 hover:bg-neutral-50"
+                    className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-fg-muted hover:bg-surface-muted"
                   >
                     폐기
                   </button>

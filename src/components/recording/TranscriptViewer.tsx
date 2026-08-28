@@ -42,7 +42,7 @@ export default function TranscriptViewer({ segments, speakers }: TranscriptViewe
   const speakerById = new Map(speakers.map((s) => [s.id, s]))
 
   if (segments.length === 0) {
-    return <p className="text-sm text-neutral-500">전사된 세그먼트가 없습니다.</p>
+    return <p className="text-sm text-fg-subtle">전사된 세그먼트가 없습니다.</p>
   }
 
   return (
@@ -54,7 +54,7 @@ export default function TranscriptViewer({ segments, speakers }: TranscriptViewe
 
         return (
           <div key={seg.id} id={`t-${Math.floor(seg.startSec)}`} className="flex gap-3 border-l-4 pl-3 scroll-mt-4" style={{ borderColor: color }}>
-            <div className="flex w-24 shrink-0 flex-col text-xs text-neutral-500">
+            <div className="flex w-24 shrink-0 flex-col text-xs text-fg-subtle">
               <span className="font-medium" style={{ color }}>
                 {name}
               </span>
@@ -62,7 +62,7 @@ export default function TranscriptViewer({ segments, speakers }: TranscriptViewe
                 {formatTime(seg.startSec)}–{formatTime(seg.endSec)}
               </span>
             </div>
-            <p className="flex-1 text-sm leading-relaxed text-neutral-800">{seg.text}</p>
+            <p className="flex-1 text-sm leading-relaxed text-fg">{seg.text}</p>
           </div>
         )
       })}

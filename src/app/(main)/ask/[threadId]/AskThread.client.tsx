@@ -59,7 +59,7 @@ function CitationChip({ citation }: { citation: Citation }) {
     return (
       <Link
         href={`/recordings/${citation.sourceId}${hash}`}
-        className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-neutral-200"
+        className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted hover:bg-surface-hover"
         title={citation.snippet}
       >
         🎙 {citation.title}
@@ -70,7 +70,7 @@ function CitationChip({ citation }: { citation: Citation }) {
   return (
     <Link
       href="/knowledge"
-      className="inline-flex items-center gap-1 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 hover:bg-neutral-200"
+      className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted hover:bg-surface-hover"
       title={citation.snippet}
     >
       📄 {citation.title}
@@ -180,7 +180,7 @@ export default function AskThread({ threadId }: { threadId: string }) {
   if (forbidden) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-neutral-500">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
+        <p className="text-sm text-fg-subtle">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
       </main>
     )
   }
@@ -188,19 +188,19 @@ export default function AskThread({ threadId }: { threadId: string }) {
   if (loadError) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-red-600">{loadError}</p>
+        <p className="text-sm text-red-600 dark:text-red-400">{loadError}</p>
       </main>
     )
   }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">{thread?.title || 'Ask'}</h1>
+      <h1 className="text-xl font-semibold text-fg">{thread?.title || 'Ask'}</h1>
 
-      <div className="flex items-center gap-2 text-xs text-neutral-500">
+      <div className="flex items-center gap-2 text-xs text-fg-subtle">
         <span>검색 범위</span>
         <select
-          className="rounded-md border border-neutral-300 px-2 py-1 text-xs"
+          className="rounded-md border border-border px-2 py-1 text-xs"
           value={scope.type === 'ALL' ? 'ALL' : scope.id}
           onChange={(e) => {
             const v = e.target.value
@@ -216,13 +216,13 @@ export default function AskThread({ threadId }: { threadId: string }) {
         </select>
       </div>
 
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto rounded-lg border border-neutral-200 bg-white p-4">
-        {messages.length === 0 && <p className="text-sm text-neutral-500">녹음·지식에 대해 무엇이든 물어보세요.</p>}
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto rounded-lg border border-border bg-surface p-4">
+        {messages.length === 0 && <p className="text-sm text-fg-subtle">녹음·지식에 대해 무엇이든 물어보세요.</p>}
         {messages.map((m) => (
           <div key={m.id} className={`flex flex-col gap-2 ${m.role === 'USER' ? 'items-end' : 'items-start'}`}>
             <div
               className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${
-                m.role === 'USER' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-800'
+                m.role === 'USER' ? 'bg-accent text-accent-fg' : 'bg-surface-muted text-fg'
               }`}
             >
               {m.content}
@@ -239,11 +239,11 @@ export default function AskThread({ threadId }: { threadId: string }) {
         <div ref={bottomRef} />
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
       <form onSubmit={handleSubmit} className="flex gap-2">
         <input
-          className="flex-1 rounded-md border border-neutral-300 px-3 py-2 text-sm"
+          className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="질문을 입력하세요"
@@ -252,7 +252,7 @@ export default function AskThread({ threadId }: { threadId: string }) {
         <button
           type="submit"
           disabled={loading || !input.trim()}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {loading ? '응답 생성 중…' : '전송'}
         </button>

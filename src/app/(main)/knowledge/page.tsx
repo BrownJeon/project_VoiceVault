@@ -6,6 +6,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import SourceTypeBadge from '@/components/knowledge/SourceTypeBadge'
+import { RAISED, STRETCHED_LINK } from '@/components/nav/stretchedLink'
 
 interface TagItem {
   id: string
@@ -56,30 +57,35 @@ export default function KnowledgePage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-neutral-900">지식</h1>
-        <Link href="/knowledge/new" className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+        <h1 className="text-xl font-semibold text-fg">지식</h1>
+        <Link href="/knowledge/new" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg">
           새 지식 추가
         </Link>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!items && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
-      {items && items.length === 0 && <p className="text-sm text-neutral-500">아직 추가된 지식이 없습니다.</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!items && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
+      {items && items.length === 0 && <p className="text-sm text-fg-subtle">아직 추가된 지식이 없습니다.</p>}
 
       {items && items.length > 0 && (
         <ul className="flex flex-col gap-3">
           {items.map((item) => (
-            <li key={item.id} className="rounded-lg border border-neutral-200 bg-white p-4">
+            <li key={item.id} className="relative rounded-lg border border-border bg-surface p-4">
               <div className="flex items-start justify-between gap-3">
-                <Link href={`/knowledge/${item.id}`} className="font-medium text-neutral-900 hover:underline">
+                <Link href={`/knowledge/${item.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
                   {item.title}
                 </Link>
-                <SourceTypeBadge sourceType={item.sourceType} originRef={item.originRef} />
+                {/* URL 소스일 때 배지 안에 외부 링크(<a>)가 들어 있다 — 오버레이 위로 올려야 눌린다. */}
+                <span className={`${RAISED} shrink-0`}>
+                  <SourceTypeBadge sourceType={item.sourceType} originRef={item.originRef} />
+                </span>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
                 {item.notebook && <span>📁 {item.notebook.name}</span>}
+                {/* 배지가 자기 배경을 깔므로 부모 div의 fg-subtle 상속을 끊는다(라이트 4.35:1).
+                    형제인 노트북명·날짜는 카드의 surface 위라 fg-subtle 그대로 통과한다. */}
                 {item.tags.map((t) => (
-                  <span key={t.id} className="rounded-full bg-neutral-100 px-2 py-0.5">
+                  <span key={t.id} className="rounded-full bg-surface-muted px-2 py-0.5 text-fg-muted">
                     #{t.name}
                   </span>
                 ))}

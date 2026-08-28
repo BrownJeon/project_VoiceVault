@@ -5,6 +5,7 @@
  */
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { STRETCHED_LINK } from '@/components/nav/stretchedLink'
 
 interface CollectionListItem {
   id: string
@@ -41,21 +42,21 @@ export default function CollectionsPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-neutral-900">스마트 컬렉션</h1>
-        <Link href="/collections/new" className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+        <h1 className="text-xl font-semibold text-fg">스마트 컬렉션</h1>
+        <Link href="/collections/new" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg">
           새 컬렉션
         </Link>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!collections && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
-      {collections && collections.length === 0 && <p className="text-sm text-neutral-500">아직 컬렉션이 없습니다.</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!collections && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
+      {collections && collections.length === 0 && <p className="text-sm text-fg-subtle">아직 컬렉션이 없습니다.</p>}
 
       {collections && collections.length > 0 && (
         <ul className="flex flex-col gap-3">
           {collections.map((c) => (
-            <li key={c.id} className="rounded-lg border border-neutral-200 bg-white p-4">
-              <Link href={`/collections/${c.id}`} className="font-medium text-neutral-900 hover:underline">
+            <li key={c.id} className="relative rounded-lg border border-border bg-surface p-4">
+              <Link href={`/collections/${c.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
                 {c.name}
               </Link>
             </li>

@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import FilterFields, { EMPTY_FILTER_FORM, formValueToFilterJson, type FilterFormValue } from '../_components/FilterFields.client'
+import BackLink from '@/components/nav/BackLink'
 
 export default function NewCollectionPage() {
   const router = useRouter()
@@ -45,13 +46,16 @@ export default function NewCollectionPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">새 스마트 컬렉션</h1>
+      <div className="flex flex-col gap-1">
+        <BackLink href="/collections" label="컬렉션 목록" />
+        <h1 className="text-xl font-semibold text-fg">새 스마트 컬렉션</h1>
+      </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-5">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">이름</span>
+          <span className="font-medium text-fg-muted">이름</span>
           <input
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -60,12 +64,12 @@ export default function NewCollectionPage() {
 
         <FilterFields value={filter} onChange={setFilter} />
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         <button
           type="submit"
           disabled={saving}
-          className="self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           저장
         </button>

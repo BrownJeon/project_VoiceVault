@@ -12,10 +12,10 @@ interface Props {
 }
 
 const STYLE_BY_TYPE: Record<string, { label: string; className: string }> = {
-  MANUAL: { label: '직접 입력', className: 'bg-gray-100 text-gray-600' },
-  FILE_UPLOAD: { label: '파일', className: 'bg-sky-100 text-sky-700' },
-  URL: { label: '웹', className: 'bg-emerald-100 text-emerald-700' },
-  EXTERNAL_PUBLISH: { label: '연동', className: 'bg-violet-100 text-violet-700' },
+  MANUAL: { label: '직접 입력', className: 'bg-surface-muted text-fg-muted' },
+  FILE_UPLOAD: { label: '파일', className: 'bg-sky-100 dark:bg-sky-900 text-sky-700 dark:text-sky-300' },
+  URL: { label: '웹', className: 'bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300' },
+  EXTERNAL_PUBLISH: { label: '연동', className: 'bg-violet-100 dark:bg-violet-900 text-violet-700 dark:text-violet-300' },
 }
 
 function urlHostname(url: string): string {
@@ -27,7 +27,7 @@ function urlHostname(url: string): string {
 }
 
 export default function SourceTypeBadge({ sourceType, originRef }: Props) {
-  const style = STYLE_BY_TYPE[sourceType] ?? { label: sourceType, className: 'bg-gray-100 text-gray-600' }
+  const style = STYLE_BY_TYPE[sourceType] ?? { label: sourceType, className: 'bg-surface-muted text-fg-muted' }
 
   return (
     <span className="inline-flex items-center gap-1.5">
@@ -37,12 +37,12 @@ export default function SourceTypeBadge({ sourceType, originRef }: Props) {
           href={originRef}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs text-neutral-500 hover:underline"
+          className="text-xs text-fg-subtle hover:underline"
         >
           {urlHostname(originRef)}
         </a>
       )}
-      {originRef && sourceType !== 'URL' && <span className="text-xs text-neutral-500">{originRef}</span>}
+      {originRef && sourceType !== 'URL' && <span className="text-xs text-fg-subtle">{originRef}</span>}
     </span>
   )
 }

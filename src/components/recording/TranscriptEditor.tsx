@@ -127,17 +127,17 @@ export default function TranscriptEditor({
   }
 
   if (segments.length === 0) {
-    return <p className="text-sm text-neutral-500">전사된 세그먼트가 없습니다.</p>
+    return <p className="text-sm text-fg-subtle">전사된 세그먼트가 없습니다.</p>
   }
 
   return (
     <div className="flex flex-col gap-3">
       {analyzing && editable && (
-        <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <p className="rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
           진행 중인 분석은 수정 전 전사 기준이 됩니다.
         </p>
       )}
-      {notice && <p className="text-xs text-neutral-600">{notice}</p>}
+      {notice && <p className="text-xs text-fg-muted">{notice}</p>}
 
       {segments.map((seg) => {
         const speaker = seg.speakerId ? speakerById.get(seg.speakerId) : undefined
@@ -152,21 +152,21 @@ export default function TranscriptEditor({
             className="group flex gap-3 border-l-4 pl-3 scroll-mt-4"
             style={{ borderColor: color }}
           >
-            <div className="flex w-24 shrink-0 flex-col text-xs text-neutral-500">
+            <div className="flex w-24 shrink-0 flex-col text-xs text-fg-subtle">
               <span className="font-medium" style={{ color }}>
                 {name}
               </span>
               <span>
                 {formatTime(seg.startSec)}–{formatTime(seg.endSec)}
               </span>
-              {seg.editedAt && <span className="text-[10px] text-neutral-400">수정됨</span>}
+              {seg.editedAt && <span className="text-[10px] text-fg-subtle">수정됨</span>}
             </div>
 
             {isEditing ? (
               <div className="flex flex-1 flex-col gap-2">
                 <textarea
                   aria-label="세그먼트 텍스트"
-                  className="w-full rounded-md border border-neutral-300 p-2 text-sm"
+                  className="w-full rounded-md border border-border p-2 text-sm"
                   rows={3}
                   value={draftText}
                   onChange={(e) => setDraftText(e.target.value)}
@@ -178,7 +178,7 @@ export default function TranscriptEditor({
                 />
                 <select
                   aria-label="화자"
-                  className="self-start rounded-md border border-neutral-300 px-2 py-1 text-xs"
+                  className="self-start rounded-md border border-border px-2 py-1 text-xs"
                   value={draftSpeakerId}
                   onChange={(e) => setDraftSpeakerId(e.target.value)}
                 >
@@ -189,13 +189,13 @@ export default function TranscriptEditor({
                     </option>
                   ))}
                 </select>
-                {error && <p className="text-xs text-red-600">{error}</p>}
+                {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
                 <div className="flex gap-2">
                   <button
                     type="button"
                     disabled={saving}
                     onClick={() => void save(seg)}
-                    className="rounded-md bg-neutral-900 px-3 py-1 text-xs font-medium text-white disabled:opacity-50"
+                    className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg disabled:opacity-50"
                   >
                     {saving ? '저장 중…' : '저장'}
                   </button>
@@ -203,7 +203,7 @@ export default function TranscriptEditor({
                     type="button"
                     disabled={saving}
                     onClick={cancelEdit}
-                    className="rounded-md border border-neutral-300 px-3 py-1 text-xs text-neutral-700 disabled:opacity-50"
+                    className="rounded-md border border-border px-3 py-1 text-xs text-fg-muted disabled:opacity-50"
                   >
                     취소
                   </button>
@@ -211,13 +211,13 @@ export default function TranscriptEditor({
               </div>
             ) : (
               <div className="flex flex-1 items-start gap-2">
-                <p className="flex-1 text-sm leading-relaxed text-neutral-800">{seg.text}</p>
+                <p className="flex-1 text-sm leading-relaxed text-fg">{seg.text}</p>
                 {editable && (
                   <button
                     type="button"
                     aria-label={`${formatTime(seg.startSec)} 세그먼트 수정`}
                     onClick={() => startEdit(seg)}
-                    className="shrink-0 rounded-md border border-neutral-200 px-2 py-0.5 text-xs text-neutral-500 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                    className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-fg-subtle opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
                   >
                     ✏️
                   </button>

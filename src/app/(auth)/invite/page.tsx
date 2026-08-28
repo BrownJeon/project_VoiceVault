@@ -85,10 +85,10 @@ export default function InvitePage() {
   if (loadError !== null) {
     return (
       <main className="flex flex-1 flex-col items-center justify-center gap-4 px-4">
-        <div role="alert" className="w-full max-w-sm rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div role="alert" className="w-full max-w-sm rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {loadError}
         </div>
-        <a href="/login" className="text-sm text-neutral-500 underline hover:text-neutral-800">
+        <a href="/login" className="text-sm text-fg-subtle underline hover:text-fg">
           로그인으로 돌아가기
         </a>
       </main>
@@ -97,23 +97,23 @@ export default function InvitePage() {
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4">
-      <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-neutral-200 bg-white p-8 shadow-sm">
+      <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-border bg-surface p-8 shadow-sm">
         <div className="text-center">
           <h1 className="text-lg font-semibold tracking-tight">초대코드 입력</h1>
-          <p className="mt-1 text-sm text-neutral-500">가입을 마치려면 초대코드가 필요합니다</p>
+          <p className="mt-1 text-sm text-fg-subtle">가입을 마치려면 초대코드가 필요합니다</p>
         </div>
 
         {pending && (
-          <div className="rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-600">
+          <div className="rounded-md bg-surface-muted px-3 py-2 text-sm text-fg-muted">
             Google 인증 완료
-            <div className="break-all text-xs text-neutral-400">{pending.email}</div>
+            <div className="break-all text-xs text-fg-muted">{pending.email}</div>
           </div>
         )}
 
         <form onSubmit={onSubmit} className="flex flex-col gap-3">
           {pending?.inviteRequired && (
             <div className="flex flex-col gap-1">
-              <label htmlFor="invite" className="text-sm font-medium text-neutral-700">
+              <label htmlFor="invite" className="text-sm font-medium text-fg-muted">
                 초대코드
               </label>
               <input
@@ -128,25 +128,25 @@ export default function InvitePage() {
                 placeholder="초대코드를 입력하세요"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? 'invite-error' : undefined}
-                className="rounded-md border border-neutral-300 px-3 py-2 font-mono text-sm tracking-wider outline-none focus:border-neutral-500"
+                className="rounded-md border border-border px-3 py-2 font-mono text-sm tracking-wider outline-none focus:border-fg-subtle"
               />
             </div>
           )}
 
-          <div id="invite-error" role="alert" className="min-h-[1.25rem] text-sm text-red-600">
+          <div id="invite-error" role="alert" className="min-h-[1.25rem] text-sm text-red-600 dark:text-red-400">
             {error ?? ''}
           </div>
 
           <button
             type="submit"
             disabled={!canSubmit}
-            className="rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-medium text-white transition disabled:opacity-50"
+            className="rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-fg transition disabled:opacity-50"
           >
             {busy ? '가입 처리 중…' : '가입 완료'}
           </button>
         </form>
 
-        <a href="/login" className="text-center text-xs text-neutral-400 underline hover:text-neutral-700">
+        <a href="/login" className="text-center text-xs text-fg-subtle underline hover:text-fg-muted">
           취소하고 로그인으로 돌아가기
         </a>
       </div>

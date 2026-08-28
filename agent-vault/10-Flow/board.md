@@ -12,6 +12,12 @@ tags:
 
 - **[사용자 지시] 모바일 UX 개선 8건 (작업절차서 완성)** → [[task-023-mobile-ux-round]]
 
+- **고아 RUNNING × 409 가드 상호작용** — 고아 `Analysis.status='RUNNING'`이 같은 템플릿의 재분석을
+  **영구히 409로 차단**한다(`analyze/route.ts:116`의 중복 가드가 RUNNING 존재만 봄). 표시 계층으로는
+  못 고친다. 고아 정리 라운드에 ①STALL 초과 RUNNING을 FAILED로 마감하는 정리 배치, 또는
+  ②가드가 `createdAt < now − ANALYSIS_STALL_MS`인 RUNNING을 차단 근거에서 제외 중 하나가 반드시 포함돼야 함
+  (분석 상한이 결정적 20분이라 이중과금 위험 없음) → [[task-023-roundC-progress-spec]] §3-4
+
 - 세그먼트 동시 수정 시 fullText lost update 가능성(미검증 관찰, 선행 결함) — 재현 확인 후 판단
 - whisper `max_memory_restart: 8G`의 60분 녹음 적정성 재확인
 - 분석 경로 구조 전환 검토(≈520초 대 nginx 600초, 여유 80초 — 값 조정의 천장)

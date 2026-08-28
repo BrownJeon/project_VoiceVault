@@ -99,8 +99,8 @@ export default function AskPage() {
   if (forbidden) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <h1 className="text-xl font-semibold text-neutral-900">Ask</h1>
-        <p className="text-sm text-neutral-500">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
+        <h1 className="text-xl font-semibold text-fg">Ask</h1>
+        <p className="text-sm text-fg-subtle">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
       </main>
     )
   }
@@ -108,41 +108,41 @@ export default function AskPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-neutral-900">Ask</h1>
+        <h1 className="text-xl font-semibold text-fg">Ask</h1>
         <button
           type="button"
           onClick={handleCreate}
           disabled={creating}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {creating ? '만드는 중…' : '새 대화'}
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!items && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
-      {items && items.length === 0 && <p className="text-sm text-neutral-500">아직 대화가 없습니다. &quot;새 대화&quot;로 시작해 보세요.</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!items && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
+      {items && items.length === 0 && <p className="text-sm text-fg-subtle">아직 대화가 없습니다. &quot;새 대화&quot;로 시작해 보세요.</p>}
 
       {items && items.length > 0 && (
         <ul className="flex flex-col gap-3">
           {items.map((t) => (
             <li
               key={t.id}
-              className="flex items-start gap-3 rounded-lg border border-neutral-200 bg-white p-4 hover:border-neutral-300"
+              className="flex items-start gap-3 rounded-lg border border-border bg-surface p-4 hover:border-border"
             >
               {/* 삭제 버튼은 Link 밖에 둔다 — anchor 안에 button을 중첩하면 유효하지 않은 마크업이고
                   클릭이 링크 이동과 경합한다. */}
               <Link href={`/ask/${t.id}`} className="min-w-0 flex-1">
-                <p className="font-medium text-neutral-900">{t.title || '(제목 없음)'}</p>
-                {t.lastMessage && <p className="mt-1 line-clamp-2 text-sm text-neutral-600">{t.lastMessage.content}</p>}
-                <p className="mt-2 text-xs text-neutral-500">{new Date(t.updatedAt).toLocaleString('ko-KR')}</p>
+                <p className="font-medium text-fg">{t.title || '(제목 없음)'}</p>
+                {t.lastMessage && <p className="mt-1 line-clamp-2 text-sm text-fg-muted">{t.lastMessage.content}</p>}
+                <p className="mt-2 text-xs text-fg-subtle">{new Date(t.updatedAt).toLocaleString('ko-KR')}</p>
               </Link>
               <button
                 type="button"
                 onClick={() => handleDelete(t.id)}
                 disabled={deletingId === t.id}
                 aria-label={`${t.title || '제목 없음'} 대화 삭제`}
-                className="shrink-0 rounded-md border border-neutral-300 px-2.5 py-1 text-xs text-neutral-600 transition hover:border-red-300 hover:text-red-600 disabled:opacity-50"
+                className="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted transition hover:border-red-300 dark:hover:border-red-700 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
               >
                 {deletingId === t.id ? '삭제 중…' : '삭제'}
               </button>

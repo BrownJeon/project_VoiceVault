@@ -9,6 +9,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { buildDeleteConfirmMessage } from './_lib/deleteConfirm'
+import { RAISED, STRETCHED_LINK } from '@/components/nav/stretchedLink'
 
 interface RecordingListItem {
   id: string
@@ -29,12 +30,12 @@ const STATUS_LABEL: Record<string, string> = {
 }
 
 const STATUS_STYLE: Record<string, string> = {
-  UPLOADED: 'bg-neutral-100 text-neutral-600',
-  TRANSCRIBING: 'bg-amber-50 text-amber-700',
-  TRANSCRIBED: 'bg-blue-50 text-blue-600',
-  ANALYZING: 'bg-amber-50 text-amber-700',
-  ANALYZED: 'bg-green-50 text-green-700',
-  FAILED: 'bg-red-50 text-red-700',
+  UPLOADED: 'bg-surface-muted text-fg-muted',
+  TRANSCRIBING: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300',
+  TRANSCRIBED: 'bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400',
+  ANALYZING: 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300',
+  ANALYZED: 'bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300',
+  FAILED: 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300',
 }
 
 function formatDuration(sec: number | null): string | null {
@@ -97,19 +98,19 @@ export default function RecordingsPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-neutral-900">녹음</h1>
+        <h1 className="text-xl font-semibold text-fg">녹음</h1>
         <Link
           href="/recordings/upload"
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg"
         >
           녹음 업로드
         </Link>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!recordings && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!recordings && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
       {recordings && recordings.length === 0 && (
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm text-fg-subtle">
           아직 녹음이 없습니다. &quot;녹음 업로드&quot;로 첫 녹음 파일을 올려 보세요.
         </p>
       )}
@@ -119,14 +120,14 @@ export default function RecordingsPage() {
           {recordings.map((r) => {
             const duration = formatDuration(r.durationSec)
             return (
-              <li key={r.id} className="rounded-lg border border-neutral-200 bg-white p-4">
+              <li key={r.id} className="relative rounded-lg border border-border bg-surface p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <Link href={`/recordings/${r.id}`} className="font-medium text-neutral-900 hover:underline">
+                  <Link href={`/recordings/${r.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
                     {r.title}
                   </Link>
                   <div className="flex shrink-0 items-center gap-2">
                     <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[r.status] ?? 'bg-neutral-100 text-neutral-600'}`}
+                      className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[r.status] ?? 'bg-surface-muted text-fg-muted'}`}
                     >
                       {STATUS_LABEL[r.status] ?? r.status}
                     </span>
@@ -135,13 +136,13 @@ export default function RecordingsPage() {
                       aria-label={`${r.title} 삭제`}
                       disabled={deletingId === r.id}
                       onClick={() => void remove(r)}
-                      className="rounded-md border border-red-200 px-2 py-1 text-xs text-red-600 disabled:opacity-50"
+                      className={`${RAISED} rounded-md border border-red-200 dark:border-red-800 px-2 py-1 text-xs text-red-600 dark:text-red-400 disabled:opacity-50`}
                     >
                       {deletingId === r.id ? '삭제 중…' : '삭제'}
                     </button>
                   </div>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
                   {duration && <span>{duration}</span>}
                   {r.topic && <span>{r.topic}</span>}
                   <span>{new Date(r.createdAt).toLocaleDateString('ko-KR')}</span>

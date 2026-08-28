@@ -128,8 +128,8 @@ export default function TemplateDetail({ id }: { id: string }) {
   if (deleted) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-neutral-600">템플릿이 삭제되었습니다.</p>
-        <Link href="/templates" className="self-start text-sm font-medium text-neutral-900 underline">
+        <p className="text-sm text-fg-muted">템플릿이 삭제되었습니다.</p>
+        <Link href="/templates" className="self-start text-sm font-medium text-fg underline">
           템플릿 목록으로
         </Link>
       </main>
@@ -146,24 +146,26 @@ export default function TemplateDetail({ id }: { id: string }) {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold text-neutral-900">템플릿</h1>
-        <Link href="/templates" className="text-sm text-neutral-500 hover:underline">
+        <h1 className="text-xl font-semibold text-fg">템플릿</h1>
+        <Link href="/templates" className="text-sm text-fg-subtle hover:underline">
           목록으로
         </Link>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!template && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!template && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
 
       {template && (
         <>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
-            <span className="rounded-full bg-neutral-100 px-2 py-0.5">{template.category}</span>
-            {template.isSystem && <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-600">시스템</span>}
-            {inUse && <span className="rounded-full bg-neutral-100 px-2 py-0.5">분석 {analysesCount}건에 사용됨</span>}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
+            {/* 배지는 자기 배경(surface-muted)을 깔므로 부모의 fg-subtle을 상속받으면 안 된다
+                (라이트 4.35:1). templates/page.tsx의 같은 배지와 동일하게 fg-muted를 명시한다. */}
+            <span className="rounded-full bg-surface-muted px-2 py-0.5 text-fg-muted">{template.category}</span>
+            {template.isSystem && <span className="rounded-full bg-blue-50 dark:bg-blue-950 px-2 py-0.5 text-blue-600 dark:text-blue-400">시스템</span>}
+            {inUse && <span className="rounded-full bg-surface-muted px-2 py-0.5 text-fg-muted">분석 {analysesCount}건에 사용됨</span>}
           </div>
 
-          {notice && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
+          {notice && <p className="rounded-md bg-emerald-50 dark:bg-emerald-950 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">{notice}</p>}
 
           <TemplateForm
             key={template.updatedAt}
@@ -180,7 +182,7 @@ export default function TemplateDetail({ id }: { id: string }) {
               <>
                 <Link
                   href={`/templates/new?from=${template.id}`}
-                  className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700"
+                  className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted"
                 >
                   복사해서 새 템플릿 만들기
                 </Link>
@@ -189,7 +191,7 @@ export default function TemplateDetail({ id }: { id: string }) {
                   onClick={remove}
                   disabled={deleting || deleteBlockedReason !== null}
                   title={deleteBlockedReason ?? undefined}
-                  className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-600 disabled:opacity-50"
+                  className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
                 >
                   템플릿 삭제
                 </button>
@@ -198,7 +200,7 @@ export default function TemplateDetail({ id }: { id: string }) {
           />
 
           {deleteBlockedReason && !template.isSystem && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">{deleteBlockedReason}</p>
+            <p className="rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">{deleteBlockedReason}</p>
           )}
         </>
       )}

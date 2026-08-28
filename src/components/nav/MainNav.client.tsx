@@ -57,12 +57,12 @@ export default function MainNav({ email, isOwner }: { email: string; isOwner: bo
   const links = NAV_LINKS.filter((link) => !link.ownerOnly || isOwner)
 
   return (
-    <header className="border-b border-neutral-200 bg-white">
+    <header className="border-b border-border bg-surface">
       <nav
         aria-label="주요 메뉴"
         className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-x-1 gap-y-2 px-4 py-3"
       >
-        <Link href="/recordings" className="mr-4 shrink-0 text-sm font-semibold text-neutral-900">
+        <Link href="/recordings" className="mr-4 shrink-0 text-sm font-semibold text-fg">
           VoiceVault
         </Link>
 
@@ -74,8 +74,8 @@ export default function MainNav({ email, isOwner }: { email: string; isOwner: bo
               aria-current={isActive(pathname, link.href) ? 'page' : undefined}
               className={`rounded-md px-3 py-1.5 text-sm font-medium ${
                 isActive(pathname, link.href)
-                  ? 'bg-neutral-900 text-white'
-                  : 'text-neutral-600 hover:bg-neutral-100'
+                  ? 'bg-accent text-accent-fg'
+                  : 'text-fg-muted hover:bg-surface-muted'
               }`}
             >
               {link.label}
@@ -84,12 +84,12 @@ export default function MainNav({ email, isOwner }: { email: string; isOwner: bo
         </div>
 
         <div className="flex shrink-0 items-center gap-3">
-          <span className="hidden text-xs text-neutral-500 sm:inline">{email}</span>
+          <span className="hidden text-xs text-fg-subtle sm:inline">{email}</span>
           <button
             type="button"
             onClick={handleLogout}
             disabled={loggingOut}
-            className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 disabled:opacity-50"
+            className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-fg-muted disabled:opacity-50"
           >
             {loggingOut ? '로그아웃 중…' : '로그아웃'}
           </button>

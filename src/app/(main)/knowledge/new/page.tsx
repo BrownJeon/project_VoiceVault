@@ -11,6 +11,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import BackLink from '@/components/nav/BackLink'
 
 interface NotebookOption {
   id: string
@@ -170,14 +171,14 @@ export default function NewKnowledgeSourcePage() {
   if (createdId) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-        <h1 className="text-xl font-semibold text-neutral-900">저장 완료</h1>
-        <div className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5">
-          <p className="text-sm text-neutral-700">지식이 저장되었습니다.</p>
+        <h1 className="text-xl font-semibold text-fg">저장 완료</h1>
+        <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
+          <p className="text-sm text-fg-muted">지식이 저장되었습니다.</p>
           {warning && (
-            <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">{warning}</p>
+            <p className="rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">{warning}</p>
           )}
           {similarMatches.length > 0 && (
-            <div className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
+            <div className="rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
               <p>유사한 기존 지식이 있습니다:</p>
               <ul className="mt-1 flex flex-col gap-0.5">
                 {similarMatches.map((m) => (
@@ -191,12 +192,12 @@ export default function NewKnowledgeSourcePage() {
             </div>
           )}
           <div className="flex gap-2">
-            <Link href="/knowledge" className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white">
+            <Link href="/knowledge" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg">
               목록으로 이동
             </Link>
             <Link
               href={`/knowledge/${createdId}`}
-              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700"
+              className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted"
             >
               방금 저장한 지식 열기
             </Link>
@@ -211,7 +212,7 @@ export default function NewKnowledgeSourcePage() {
                 setFile(null)
                 setTagNames('')
               }}
-              className="rounded-md bg-neutral-100 px-4 py-2 text-sm font-medium text-neutral-700"
+              className="rounded-md bg-surface-muted px-4 py-2 text-sm font-medium text-fg-muted"
             >
               계속 추가하기
             </button>
@@ -223,14 +224,17 @@ export default function NewKnowledgeSourcePage() {
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">새 지식 추가</h1>
+      <div className="flex flex-col gap-1">
+        <BackLink href="/knowledge" label="지식 목록" />
+        <h1 className="text-xl font-semibold text-fg">새 지식 추가</h1>
+      </div>
 
       <div className="flex gap-2">
         <button
           type="button"
           onClick={() => setMode('text')}
           className={`rounded-md px-3 py-1.5 text-sm font-medium ${
-            mode === 'text' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'
+            mode === 'text' ? 'bg-accent text-accent-fg' : 'bg-surface-muted text-fg-muted'
           }`}
         >
           텍스트 붙여넣기
@@ -239,18 +243,18 @@ export default function NewKnowledgeSourcePage() {
           type="button"
           onClick={() => setMode('file')}
           className={`rounded-md px-3 py-1.5 text-sm font-medium ${
-            mode === 'file' ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'
+            mode === 'file' ? 'bg-accent text-accent-fg' : 'bg-surface-muted text-fg-muted'
           }`}
         >
           파일 업로드
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">제목{mode === 'file' ? ' (선택)' : ''}</span>
+          <span className="font-medium text-fg-muted">제목{mode === 'file' ? ' (선택)' : ''}</span>
           <input
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={mode === 'file' ? '비워두면 파일명을 사용합니다' : undefined}
@@ -260,9 +264,9 @@ export default function NewKnowledgeSourcePage() {
 
         {mode === 'text' ? (
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-neutral-700">본문</span>
+            <span className="font-medium text-fg-muted">본문</span>
             <textarea
-              className="min-h-[220px] rounded-md border border-neutral-300 px-3 py-2 text-sm"
+              className="min-h-[220px] rounded-md border border-border px-3 py-2 text-sm"
               value={content}
               onChange={(e) => setContent(e.target.value)}
               required
@@ -270,7 +274,7 @@ export default function NewKnowledgeSourcePage() {
           </label>
         ) : (
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium text-neutral-700">파일 (.txt, .md, .pdf, 최대 10MB)</span>
+            <span className="font-medium text-fg-muted">파일 (.txt, .md, .pdf, 최대 10MB)</span>
             <input
               type="file"
               accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf"
@@ -281,9 +285,9 @@ export default function NewKnowledgeSourcePage() {
         )}
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">노트북 (선택)</span>
+          <span className="font-medium text-fg-muted">노트북 (선택)</span>
           <select
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={notebookId}
             onChange={(e) => setNotebookId(e.target.value)}
           >
@@ -297,21 +301,21 @@ export default function NewKnowledgeSourcePage() {
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">태그 (쉼표로 구분, 선택)</span>
+          <span className="font-medium text-fg-muted">태그 (쉼표로 구분, 선택)</span>
           <input
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={tagNames}
             onChange={(e) => setTagNames(e.target.value)}
             placeholder="예: 참고자료, 회의"
           />
         </label>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         <button
           type="submit"
           disabled={saving}
-          className="self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {saving ? '저장 중…' : '저장'}
         </button>

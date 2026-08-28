@@ -140,7 +140,7 @@ export default function RecordingDetail({ id }: { id: string }) {
   if (error) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-red-600">{error}</p>
+        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
       </main>
     )
   }
@@ -148,7 +148,7 @@ export default function RecordingDetail({ id }: { id: string }) {
   if (!data) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-neutral-500">불러오는 중…</p>
+        <p className="text-sm text-fg-subtle">불러오는 중…</p>
       </main>
     )
   }
@@ -161,35 +161,35 @@ export default function RecordingDetail({ id }: { id: string }) {
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-neutral-900">{data.title}</h1>
-          <p className="text-sm text-neutral-500">{STATUS_LABEL[data.status] ?? data.status}</p>
+          <h1 className="text-xl font-semibold text-fg">{data.title}</h1>
+          <p className="text-sm text-fg-subtle">{STATUS_LABEL[data.status] ?? data.status}</p>
         </div>
         <button
           type="button"
           disabled={deleting}
           onClick={() => void remove()}
-          className="shrink-0 rounded-md border border-red-200 px-3 py-1.5 text-sm text-red-600 disabled:opacity-50"
+          className="shrink-0 rounded-md border border-red-200 dark:border-red-800 px-3 py-1.5 text-sm text-red-600 dark:text-red-400 disabled:opacity-50"
         >
           {deleting ? '삭제 중…' : '삭제'}
         </button>
       </div>
 
-      {deleteError && <p className="text-sm text-red-600">{deleteError}</p>}
+      {deleteError && <p className="text-sm text-red-600 dark:text-red-400">{deleteError}</p>}
 
       {inProgress && (
-        <div className="flex flex-col gap-2 rounded-lg border border-neutral-200 bg-white p-5">
-          <div className="h-2 w-full overflow-hidden rounded-full bg-neutral-100">
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-5">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-muted">
             <div
-              className="h-full rounded-full bg-neutral-900 transition-all"
+              className="h-full rounded-full bg-accent transition-all"
               style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
             />
           </div>
-          <p className="text-xs text-neutral-500">{progressPct}%</p>
+          <p className="text-xs text-fg-subtle">{progressPct}%</p>
         </div>
       )}
 
       {data.status === 'FAILED' && (
-        <p className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <p className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           전사 처리 중 오류가 발생했습니다. 다시 업로드해 주세요.
         </p>
       )}
@@ -201,8 +201,20 @@ export default function RecordingDetail({ id }: { id: string }) {
 
       {isTranscribed && data.transcript && (
         <>
-          <section className="rounded-lg border border-neutral-200 bg-white p-5">
-            <h2 className="mb-3 text-sm font-semibold text-neutral-900">전사 결과</h2>
+          {/* task-023 항목8 — 사용자 요구로 "템플릿 분석"을 맨 아래에서 태그와 전사 결과
+              사이로 올렸다. 순수 배치 변경이다: 훅·상태·조건은 그대로고, 이 조각 전체가
+              `isTranscribed && data.transcript` 하나의 조건 아래 있으므로 순서를 바꿔도
+              조건부 훅 호출이 생기지 않는다. */}
+          <AnalysisResultPanel
+            recordingId={data.id}
+            analyses={data.analyses}
+            mindMaps={data.mindMaps}
+            transcriptContentVersion={data.transcript.contentVersion}
+            onAnalysisChanged={() => setReloadKey((k) => k + 1)}
+          />
+
+          <section className="rounded-lg border border-border bg-surface p-5">
+            <h2 className="mb-3 text-sm font-semibold text-fg">전사 결과</h2>
             {/* task-015 IMP-002 — 읽기 전용 뷰어 대신 인라인 편집 변형을 쓴다(공유·export 등
                 읽기 전용 경로는 계속 `TranscriptViewer`를 쓴다). 저장 성공 시 상세를 재조회해
                 분석 stale 배지를 갱신한다. */}
@@ -222,14 +234,6 @@ export default function RecordingDetail({ id }: { id: string }) {
             initialIssues={data.issues}
             speakers={data.speakers.map((s) => ({ id: s.id, label: s.label, displayName: s.displayName }))}
             onSaved={() => setReloadKey((k) => k + 1)}
-          />
-
-          <AnalysisResultPanel
-            recordingId={data.id}
-            analyses={data.analyses}
-            mindMaps={data.mindMaps}
-            transcriptContentVersion={data.transcript.contentVersion}
-            onAnalysisChanged={() => setReloadKey((k) => k + 1)}
           />
         </>
       )}

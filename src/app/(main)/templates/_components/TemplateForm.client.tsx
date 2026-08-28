@@ -128,11 +128,11 @@ export default function TemplateForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5 rounded-lg border border-border bg-surface p-5">
       <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-neutral-700">이름</span>
+        <span className="font-medium text-fg-muted">이름</span>
         <input
-          className="rounded-md border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:text-neutral-500"
+          className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
           value={name}
           onChange={(e) => setName(e.target.value)}
           disabled={readOnly}
@@ -141,9 +141,9 @@ export default function TemplateForm({
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-neutral-700">카테고리 (영문 소문자)</span>
+        <span className="font-medium text-fg-muted">카테고리 (영문 소문자)</span>
         <input
-          className="rounded-md border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:text-neutral-500"
+          className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
           value={category}
           onChange={(e) => setCategory(e.target.value)}
           placeholder="예: report"
@@ -153,9 +153,9 @@ export default function TemplateForm({
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-neutral-700">설명 (선택)</span>
+        <span className="font-medium text-fg-muted">설명 (선택)</span>
         <input
-          className="rounded-md border border-neutral-300 px-3 py-2 text-sm disabled:bg-neutral-50 disabled:text-neutral-500"
+          className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           disabled={readOnly}
@@ -163,13 +163,13 @@ export default function TemplateForm({
       </label>
 
       <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-neutral-700">프롬프트 템플릿</span>
-        <p className="text-xs text-neutral-500">
+        <span className="font-medium text-fg-muted">프롬프트 템플릿</span>
+        <p className="text-xs text-fg-subtle">
           {'{{transcript}}'}는 필수입니다. 사용 가능한 placeholder: {'{{recordingTitle}} {{recordedAt}} {{speakerList}} {{transcript}} {{topic}} {{purpose}} {{issues}}'}
           (배경 정보 조건 처리를 직접 넣지 않으면 저장 시 표준 블록이 자동 삽입됩니다.)
         </p>
         <textarea
-          className="min-h-56 rounded-md border border-neutral-300 px-3 py-2 font-mono text-xs disabled:bg-neutral-50 disabled:text-neutral-500"
+          className="min-h-56 rounded-md border border-border px-3 py-2 font-mono text-xs disabled:bg-surface-muted disabled:text-fg-subtle"
           value={promptTemplate}
           onChange={(e) => setPromptTemplate(e.target.value)}
           disabled={readOnly}
@@ -179,8 +179,8 @@ export default function TemplateForm({
 
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
-          <span className="text-sm font-medium text-neutral-700">출력 형식 (outputSchema)</span>
-          <label className="flex items-center gap-2 text-xs text-neutral-600">
+          <span className="text-sm font-medium text-fg-muted">출력 형식 (outputSchema)</span>
+          <label className="flex items-center gap-2 text-xs text-fg-muted">
             <input
               type="checkbox"
               checked={jsonMode}
@@ -193,7 +193,7 @@ export default function TemplateForm({
 
         {jsonMode ? (
           <textarea
-            className="min-h-56 rounded-md border border-neutral-300 px-3 py-2 font-mono text-xs disabled:bg-neutral-50 disabled:text-neutral-500"
+            className="min-h-56 rounded-md border border-border px-3 py-2 font-mono text-xs disabled:bg-surface-muted disabled:text-fg-subtle"
             value={rawSchema}
             onChange={(e) => setRawSchema(e.target.value)}
             disabled={readOnly}
@@ -203,16 +203,16 @@ export default function TemplateForm({
         ) : (
           <div className="flex flex-col gap-3">
             {fields.map((f) => (
-              <div key={f.key} className="flex flex-wrap items-center gap-2 rounded-md border border-neutral-200 p-3">
+              <div key={f.key} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-3">
                 <input
-                  className="w-32 rounded-md border border-neutral-300 px-2 py-1.5 text-sm disabled:bg-neutral-50 disabled:text-neutral-500"
+                  className="w-32 rounded-md border border-border px-2 py-1.5 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
                   placeholder="필드명"
                   value={f.name}
                   onChange={(e) => updateField(f.key, { name: e.target.value })}
                   disabled={readOnly}
                 />
                 <select
-                  className="rounded-md border border-neutral-300 px-2 py-1.5 text-sm disabled:bg-neutral-50 disabled:text-neutral-500"
+                  className="rounded-md border border-border px-2 py-1.5 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
                   value={f.type}
                   onChange={(e) => updateField(f.key, { type: e.target.value as FieldType })}
                   disabled={readOnly}
@@ -225,7 +225,7 @@ export default function TemplateForm({
                   <option value="string[]">string[] (배열)</option>
                 </select>
                 {f.type !== 'string[]' && (
-                  <label className="flex items-center gap-1 text-xs text-neutral-600">
+                  <label className="flex items-center gap-1 text-xs text-fg-muted">
                     <input
                       type="checkbox"
                       checked={f.nullable}
@@ -236,7 +236,7 @@ export default function TemplateForm({
                   </label>
                 )}
                 <input
-                  className="min-w-40 flex-1 rounded-md border border-neutral-300 px-2 py-1.5 text-sm disabled:bg-neutral-50 disabled:text-neutral-500"
+                  className="min-w-40 flex-1 rounded-md border border-border px-2 py-1.5 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
                   placeholder="설명"
                   value={f.description}
                   onChange={(e) => updateField(f.key, { description: e.target.value })}
@@ -246,7 +246,7 @@ export default function TemplateForm({
                   <button
                     type="button"
                     onClick={() => setFields((prev) => prev.filter((x) => x.key !== f.key))}
-                    className="text-xs text-red-600"
+                    className="text-xs text-red-600 dark:text-red-400"
                   >
                     삭제
                   </button>
@@ -257,21 +257,21 @@ export default function TemplateForm({
               <button
                 type="button"
                 onClick={() => setFields((prev) => [...prev, newField()])}
-                className="self-start rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700"
+                className="self-start rounded-md border border-border px-3 py-1.5 text-xs font-medium text-fg-muted"
               >
                 + 필드 추가
               </button>
             )}
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-fg-subtle">
               모든 필드는 필수(required)로 저장됩니다. 중첩 구조가 필요하면 JSON 직접 편집을 사용하세요.
             </p>
           </div>
         )}
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {readOnly && disabledReason && (
-        <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">{disabledReason}</p>
+        <p className="rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">{disabledReason}</p>
       )}
 
       <div className="flex flex-wrap gap-2">
@@ -279,7 +279,7 @@ export default function TemplateForm({
           type="submit"
           disabled={saving || readOnly}
           title={readOnly ? disabledReason : undefined}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {saving ? '저장 중…' : submitLabel}
         </button>

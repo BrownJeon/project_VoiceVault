@@ -12,8 +12,8 @@ export interface MindMapTreeNode {
 export default function MindMapTreeView({ node, depth = 0 }: { node: MindMapTreeNode; depth?: number }) {
   const children = Array.isArray(node?.children) ? node.children : []
   return (
-    <div className={depth === 0 ? 'flex flex-col gap-1' : 'ml-4 flex flex-col gap-1 border-l border-neutral-200 pl-3'}>
-      <p className={depth === 0 ? 'text-sm font-semibold text-neutral-900' : 'text-sm text-neutral-700'}>
+    <div className={depth === 0 ? 'flex flex-col gap-1' : 'ml-4 flex flex-col gap-1 border-l border-border pl-3'}>
+      <p className={depth === 0 ? 'text-sm font-semibold text-fg' : 'text-sm text-fg-muted'}>
         {node?.title || '(제목 없음)'}
       </p>
       {children.length > 0 && (

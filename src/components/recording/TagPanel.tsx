@@ -207,35 +207,35 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
   const unattached = allTags.filter((t) => !(tags ?? []).some((a) => a.id === t.id))
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5">
+    <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-neutral-900">태그</h2>
+        <h2 className="text-sm font-semibold text-fg">태그</h2>
         <button
           type="button"
           disabled={suggesting || busy}
           onClick={() => void loadSuggestions()}
-          className="shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 disabled:opacity-50"
+          className="shrink-0 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-fg-muted disabled:opacity-50"
         >
           {suggesting ? '추천 받는 중…' : '태그 추천 받기'}
         </button>
       </div>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
-      {!tags && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
-      {tags && tags.length === 0 && <p className="text-sm text-neutral-500">아직 부착된 태그가 없습니다.</p>}
+      {!tags && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
+      {tags && tags.length === 0 && <p className="text-sm text-fg-subtle">아직 부착된 태그가 없습니다.</p>}
 
       {tags && tags.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {tags.map((t) => (
-            <li key={t.id} className="flex items-center gap-1 rounded-full border border-neutral-300 px-3 py-1 text-xs text-neutral-700">
+            <li key={t.id} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-fg-muted">
               <span>{t.name}</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void detach(t.id)}
                 aria-label={`${t.name} 태그 해제`}
-                className="text-neutral-400 hover:text-red-600 disabled:opacity-50"
+                className="text-fg-subtle hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
               >
                 ×
               </button>
@@ -247,7 +247,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
       <form onSubmit={handleAdd} className="flex flex-col gap-2 sm:flex-row">
         <label className="flex flex-1 flex-col gap-1 text-sm">
           <input
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             list="tag-panel-existing"
@@ -263,19 +263,21 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
         <button
           type="submit"
           disabled={busy || !input.trim()}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           부착
         </button>
       </form>
 
       {suggestions && (
-        <div className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-3">
-          <p className="text-xs text-neutral-500">
+        <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-3">
+          {/* 이 블록의 배경이 bg-surface-muted라 fg-subtle은 라이트에서 4.35:1(AA 미달)이다.
+              surface 위였다면 통과하지만 여기서는 안 된다 — fg-muted(7.17:1)를 쓴다. */}
+          <p className="text-xs text-fg-muted">
             추천은 후보만 보여줍니다 — 선택해서 부착할 때만 태그가 만들어지거나 붙습니다.
           </p>
           {suggestions.length === 0 && (
-            <p className="text-sm text-neutral-500">추천할 태그가 없습니다. 부가정보(주제·이슈)나 분석 결과가 있으면 후보가 늘어납니다.</p>
+            <p className="text-sm text-fg-muted">추천할 태그가 없습니다. 부가정보(주제·이슈)나 분석 결과가 있으면 후보가 늘어납니다.</p>
           )}
           {suggestions.length > 0 && (
             <>
@@ -287,12 +289,18 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
                     <li key={key}>
                       <label
                         className={`flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs ${
-                          checked ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-300 text-neutral-700'
+                          checked ? 'border-accent bg-accent text-accent-fg' : 'border-border text-fg-muted'
                         }`}
                       >
                         <input type="checkbox" className="sr-only" checked={checked} onChange={() => toggleSuggestion(key)} />
                         <span>{suggestionLabel(s)}</span>
-                        <span className={checked ? 'text-neutral-300' : 'text-neutral-400'}>({suggestionBadge(s)})</span>
+                        {/* 배지 색은 칩 배경을 따라가야 한다 — 선택되면 칩이 accent로 반전되므로
+                            accent-fg를 흐리게 쓴다. 미선택 칩은 자기 배경이 없어 조상의
+                            bg-surface-muted를 그대로 물려받으므로 fg-subtle(4.35:1)을 쓸 수 없다 —
+                            라벨과 같은 fg-muted로 맞춘다(원래 있던 한 단계 흐림은 포기). */}
+                        <span className={checked ? 'text-accent-fg opacity-70' : 'text-fg-muted'}>
+                          ({suggestionBadge(s)})
+                        </span>
                       </label>
                     </li>
                   )
@@ -303,7 +311,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
                   type="button"
                   disabled={busy}
                   onClick={() => void applySuggestions()}
-                  className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                  className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
                 >
                   선택한 태그 부착
                 </button>
@@ -313,7 +321,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
                     setSuggestions(null)
                     setSelected([])
                   }}
-                  className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700"
+                  className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted"
                 >
                   닫기
                 </button>

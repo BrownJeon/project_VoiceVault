@@ -227,14 +227,14 @@ export default function AnalysisResultPanel({
   const recommendedIds = new Set(recommendations.map((r) => r.templateId))
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-5">
+    <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-neutral-900">템플릿 분석</h2>
+        <h2 className="text-sm font-semibold text-fg">템플릿 분석</h2>
         {doneAnalyses.length > 0 && (
           <button
             type="button"
             onClick={() => setShareOpen(true)}
-            className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+            className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-muted"
           >
             공유
           </button>
@@ -243,9 +243,9 @@ export default function AnalysisResultPanel({
 
       <div className="flex flex-col gap-2">
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">템플릿 선택</span>
+          <span className="font-medium text-fg-muted">템플릿 선택</span>
           <select
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+            className="rounded-md border border-border px-3 py-2 text-sm"
             value={effectiveSelectedId}
             onChange={(e) => setSelectedId(e.target.value)}
           >
@@ -261,12 +261,12 @@ export default function AnalysisResultPanel({
         </label>
 
         {recommendStatus === 'loading' && (
-          <p className="text-xs text-neutral-400">추천 템플릿을 불러오는 중…</p>
+          <p className="text-xs text-fg-subtle">추천 템플릿을 불러오는 중…</p>
         )}
 
         {(recommendStatus === 'timeout' || recommendStatus === 'error') && (
-          <div className="flex items-center justify-between gap-2 rounded-md bg-amber-50 px-3 py-2">
-            <p className="text-xs text-amber-800">
+          <div className="flex items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
+            <p className="text-xs text-amber-800 dark:text-amber-200">
               {recommendStatus === 'timeout'
                 ? '템플릿 추천이 응답 시간 안에 도착하지 않았습니다. 템플릿은 직접 고를 수 있습니다.'
                 : '템플릿 추천을 불러오지 못했습니다. 템플릿은 직접 고를 수 있습니다.'}
@@ -274,7 +274,7 @@ export default function AnalysisResultPanel({
             <button
               type="button"
               onClick={retryRecommendations}
-              className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-800"
+              className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-200"
             >
               다시 시도
             </button>
@@ -282,7 +282,7 @@ export default function AnalysisResultPanel({
         )}
 
         {recommendations.length > 0 && (
-          <ul className="flex flex-col gap-1 text-xs text-neutral-500">
+          <ul className="flex flex-col gap-1 text-xs text-fg-subtle">
             {recommendations.map((r) => {
               const t = (templates ?? []).find((x) => x.id === r.templateId)
               return (
@@ -294,14 +294,14 @@ export default function AnalysisResultPanel({
           </ul>
         )}
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
         {/* R2 — 내가 시작한 분석이 실패로 끝났다. 이력 카드에도 같은 문구가 실리지만 그
             카드는 접혀 있을 수 있어, 실패 사실 자체는 여기서 한 번 더 드러낸다. */}
         {startedFailure && (
-          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2">
-            <p className="text-xs font-medium text-red-700">분석이 실패했습니다</p>
-            <pre className="mt-1 whitespace-pre-wrap text-xs text-red-700">
+          <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-3 py-2">
+            <p className="text-xs font-medium text-red-700 dark:text-red-300">분석이 실패했습니다</p>
+            <pre className="mt-1 whitespace-pre-wrap text-xs text-red-700 dark:text-red-300">
               {startedFailure.errorMessage ?? '실패 사유가 기록되지 않았습니다'}
             </pre>
           </div>
@@ -309,7 +309,7 @@ export default function AnalysisResultPanel({
 
         {/* R5 — 실측 220초짜리 작업이라 표시가 없으면 "실패인지 진행 중인지" 알 수 없다. */}
         {runningAnalyses.length > 0 && (
-          <p className="rounded-md bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+          <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-fg-muted">
             분석이 진행 중입니다({runningAnalyses.length}건). 완료되면 이 화면에 자동으로 표시됩니다 —
             이 창을 닫아도 분석은 계속됩니다.
           </p>
@@ -319,41 +319,41 @@ export default function AnalysisResultPanel({
           type="button"
           disabled={submitting || !effectiveSelectedId || runningTemplateIds.has(effectiveSelectedId)}
           onClick={() => void runAnalysis()}
-          className="self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+          className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
         >
           {runningTemplateIds.has(effectiveSelectedId) ? '분석 중…' : submitting ? '요청 중…' : '분석 실행'}
         </button>
       </div>
 
       {analyses.length > 0 && (
-        <div className="flex flex-col gap-3 border-t border-neutral-100 pt-4">
-          <h3 className="text-xs font-semibold text-neutral-500">분석 이력</h3>
+        <div className="flex flex-col gap-3 border-t border-border pt-4">
+          <h3 className="text-xs font-semibold text-fg-subtle">분석 이력</h3>
           {analyses.map((a) => {
             // stale은 DONE 분석에만 의미가 있다 — RUNNING은 아직 결과가 없고, FAILED는
             // 어차피 결과를 쓸 수 없어 "수정 전 기준"이라고 알릴 실익이 없다.
             const stale = a.status === 'DONE' && isAnalysisStale({ transcriptVersion: a.transcriptVersion ?? null }, transcriptContentVersion)
             return (
-            <details key={a.id} className="rounded-md border border-neutral-200 p-3" open={a === analyses[0]}>
-              <summary className="cursor-pointer text-sm font-medium text-neutral-800">
+            <details key={a.id} className="rounded-md border border-border p-3" open={a === analyses[0]}>
+              <summary className="cursor-pointer text-sm font-medium text-fg">
                 {a.template.name}
                 <span
                   className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
                     a.status === 'DONE'
-                      ? 'bg-green-50 text-green-700'
+                      ? 'bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300'
                       : a.status === 'FAILED'
-                        ? 'bg-red-50 text-red-700'
-                        : 'bg-neutral-100 text-neutral-600'
+                        ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300'
+                        : 'bg-surface-muted text-fg-muted'
                   }`}
                 >
                   {a.status}
                 </span>
                 {stale && (
-                  <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700">수정 전 전사 기준</span>
+                  <span className="ml-2 rounded-full bg-amber-50 dark:bg-amber-950 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">수정 전 전사 기준</span>
                 )}
               </summary>
               {stale && (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-amber-50 px-3 py-2">
-                  <p className="text-xs text-amber-800">
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
+                  <p className="text-xs text-amber-800 dark:text-amber-200">
                     이 분석 이후 전사가 수정됐습니다. 결과를 최신 전사에 맞추려면 다시 분석하세요.
                   </p>
                   {/* 자동 재실행하지 않는 이유는 §2 — LLM 호출은 과금 대상이고 수 초~수십 초가
@@ -362,7 +362,7 @@ export default function AnalysisResultPanel({
                     type="button"
                     disabled={submitting || runningTemplateIds.has(a.templateId)}
                     onClick={() => void runAnalysis(a.templateId)}
-                    className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-800 disabled:opacity-50"
+                    className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 disabled:opacity-50"
                   >
                     {runningTemplateIds.has(a.templateId) ? '분석 중…' : submitting ? '요청 중…' : '다시 분석'}
                   </button>
@@ -370,7 +370,7 @@ export default function AnalysisResultPanel({
               )}
               {a.status === 'DONE' && a.resultJson != null && (
                 <>
-                  <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-neutral-50 p-3 text-xs text-neutral-800">
+                  <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
                     {JSON.stringify(a.resultJson, null, 2)}
                   </pre>
                   <div className="mt-2 flex flex-col gap-2">
@@ -387,7 +387,7 @@ export default function AnalysisResultPanel({
                 </>
               )}
               {a.status === 'FAILED' && a.errorMessage && (
-                <pre className="mt-2 whitespace-pre-wrap rounded-md bg-red-50 p-3 text-xs text-red-700">{a.errorMessage}</pre>
+                <pre className="mt-2 whitespace-pre-wrap rounded-md bg-red-50 dark:bg-red-950 p-3 text-xs text-red-700 dark:text-red-300">{a.errorMessage}</pre>
               )}
             </details>
             )
@@ -396,13 +396,13 @@ export default function AnalysisResultPanel({
       )}
 
       {orphanMindMaps.length > 0 && (
-        <div className="flex flex-col gap-2 border-t border-neutral-100 pt-4">
-          <h3 className="text-xs font-semibold text-neutral-500">원본 분석 없음</h3>
-          <p className="text-xs text-neutral-500">
+        <div className="flex flex-col gap-2 border-t border-border pt-4">
+          <h3 className="text-xs font-semibold text-fg-subtle">원본 분석 없음</h3>
+          <p className="text-xs text-fg-subtle">
             원본 분석이 삭제되어 연결이 끊긴 마인드맵입니다({orphanMindMaps.length}건). 최신 여부를 판정할 수 없습니다.
           </p>
           {orphanMindMaps.map((m) => (
-            <div key={m.id} className="rounded-md border border-neutral-200 p-3">
+            <div key={m.id} className="rounded-md border border-border p-3">
               <MindMapTreeView node={m.dataJson as MindMapTreeNode} />
             </div>
           ))}

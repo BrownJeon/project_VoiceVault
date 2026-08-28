@@ -92,25 +92,25 @@ export default function NotebookDetail({ id }: { id: string }) {
   if (deleted) {
     return (
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-neutral-600">노트북이 삭제되었습니다.</p>
+        <p className="text-sm text-fg-muted">노트북이 삭제되었습니다.</p>
       </main>
     )
   }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-neutral-900">노트북</h1>
+      <h1 className="text-xl font-semibold text-fg">노트북</h1>
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {!notebook && !error && <p className="text-sm text-neutral-500">불러오는 중…</p>}
+      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {!notebook && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
 
       {notebook && (
         <>
-          <div className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5">
+          <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-medium text-neutral-700">이름</span>
+              <span className="font-medium text-fg-muted">이름</span>
               <input
-                className="rounded-md border border-neutral-300 px-3 py-2 text-sm"
+                className="rounded-md border border-border px-3 py-2 text-sm"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -120,7 +120,7 @@ export default function NotebookDetail({ id }: { id: string }) {
                 type="button"
                 disabled={saving || name.trim() === notebook.name}
                 onClick={rename}
-                className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
               >
                 이름 저장
               </button>
@@ -128,7 +128,7 @@ export default function NotebookDetail({ id }: { id: string }) {
                 type="button"
                 disabled={saving}
                 onClick={remove}
-                className="rounded-md border border-red-300 px-4 py-2 text-sm font-medium text-red-600 disabled:opacity-50"
+                className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
               >
                 노트북 삭제
               </button>
@@ -136,15 +136,15 @@ export default function NotebookDetail({ id }: { id: string }) {
           </div>
 
           <div className="flex flex-col gap-3">
-            <h2 className="text-sm font-semibold text-neutral-900">소속 녹음 ({notebook.recordings.length})</h2>
-            {notebook.recordings.length === 0 && <p className="text-sm text-neutral-500">아직 이 노트북에 속한 녹음이 없습니다.</p>}
+            <h2 className="text-sm font-semibold text-fg">소속 녹음 ({notebook.recordings.length})</h2>
+            {notebook.recordings.length === 0 && <p className="text-sm text-fg-subtle">아직 이 노트북에 속한 녹음이 없습니다.</p>}
             <ul className="flex flex-col gap-2">
               {notebook.recordings.map((r) => (
-                <li key={r.id} className="rounded-lg border border-neutral-200 bg-white p-3">
-                  <Link href={`/recordings/${r.id}`} className="font-medium text-neutral-900 hover:underline">
+                <li key={r.id} className="rounded-lg border border-border bg-surface p-3">
+                  <Link href={`/recordings/${r.id}`} className="font-medium text-fg hover:underline">
                     {r.title}
                   </Link>
-                  <span className="ml-2 rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">{r.status}</span>
+                  <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{r.status}</span>
                 </li>
               ))}
             </ul>

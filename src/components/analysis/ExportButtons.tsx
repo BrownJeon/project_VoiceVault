@@ -11,13 +11,13 @@ export default function ExportButtons({ recordingId, analysisId }: { recordingId
     <div className="flex items-center gap-2">
       <a
         href={`${base}&format=markdown`}
-        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+        className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-muted"
       >
         Markdown 내보내기
       </a>
       <a
         href={`${base}&format=json`}
-        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+        className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-muted"
       >
         JSON 내보내기
       </a>
