@@ -8,7 +8,7 @@
  * TagPanel(task-015 IMP-005)은 마운트 시 스스로 태그를 조회하므로, 스텁으로 두지 않으면
  * 아래 "상세 조회 1회뿐" 호출 수 단언이 이 화면의 관심사와 무관하게 깨진다.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 
 const replaceMock = jest.fn()
@@ -145,5 +145,91 @@ describe('RecordingDetail — 삭제(task-015 IMP-001)', () => {
     // 조회 에러와 달리 화면 전체가 에러 문구로 대체되면 안 된다.
     expect(screen.getByRole('heading', { name: '주간 회의' })).toBeInTheDocument()
     expect(replaceMock).not.toHaveBeenCalled()
+  })
+})
+
+
+/**
+ * task-022 R5 — 분석이 비동기가 되면서 결과·실패가 이 화면의 재조회로만 도착한다. 폴링이
+ * 언제 계속되고 언제 멈추는지가 곧 "결과가 새로고침 없이 뜨는가"라 여기서 고정한다.
+ *
+ * 멈춤 조건을 `Recording.status`만으로 두면, 서로 다른 템플릿의 분석이 동시에 돌 때 먼저 끝난
+ * 쪽이 상태를 되돌려 남은 분석의 결과가 안 보인다 — 그래서 `analyses`의 RUNNING 유무가 실제
+ * 근거다. 두 조건을 **각각** 고정한다.
+ */
+describe('RecordingDetail — 분석 진행 중 폴링(task-022 R5)', () => {
+  function mockDetailAlways(recording: Record<string, unknown>) {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, recording }),
+    }) as unknown as typeof fetch
+  }
+
+  /** 최초 조회가 화면에 반영될 때까지 microtask를 흘린다(가짜 타이머 환경). */
+  async function settle() {
+    for (let i = 0; i < 5; i++) await act(async () => {})
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+    jest.restoreAllMocks()
+  })
+
+  test('RUNNING 분석이 있으면 계속 재조회한다', async () => {
+    mockDetailAlways(
+      recordingPayload({
+        status: 'ANALYZED', // 다른 분석이 먼저 끝나 상태가 되돌아간 상황
+        analyses: [{ id: 'an-1', templateId: 'tpl-1', status: 'RUNNING' }],
+      }),
+    )
+
+    render(<RecordingDetail id="rec-1" />)
+    await settle()
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      jest.advanceTimersByTime(3000)
+    })
+    await settle()
+
+    expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThan(1)
+  })
+
+  test('Recording.status가 ANALYZING이어도 재조회한다(보조 조건)', async () => {
+    mockDetailAlways(recordingPayload({ status: 'ANALYZING', analyses: [] }))
+
+    render(<RecordingDetail id="rec-1" />)
+    await settle()
+
+    await act(async () => {
+      jest.advanceTimersByTime(3000)
+    })
+    await settle()
+
+    expect((global.fetch as jest.Mock).mock.calls.length).toBeGreaterThan(1)
+  })
+
+  test('진행 중인 분석이 없으면 재조회하지 않는다(완료 후 무한 폴링 금지)', async () => {
+    mockDetailAlways(
+      recordingPayload({
+        status: 'ANALYZED',
+        analyses: [{ id: 'an-1', templateId: 'tpl-1', status: 'DONE' }],
+      }),
+    )
+
+    render(<RecordingDetail id="rec-1" />)
+    await settle()
+
+    await act(async () => {
+      jest.advanceTimersByTime(30_000)
+    })
+    await settle()
+
+    expect(global.fetch).toHaveBeenCalledTimes(1)
   })
 })

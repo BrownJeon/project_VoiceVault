@@ -8,8 +8,11 @@
  * 컬럼명은 `dataJson`이다 — `mindmapPrompt.ts` 헤더 주석 참고, Reviewer 확인 필요 항목으로
  * 진행 기록에 남긴다.)
  *
- * `analyze/route.ts`와 동일하게 동기 호출(LLM 응답까지 요청을 그대로 await)한다 — 단발
- * 생성이라 진행률 폴링 인프라가 필요 없다.
+ * **동기 호출**(LLM 응답까지 요청을 그대로 await)이다 — 단발 생성이라 진행률 폴링 인프라가
+ * 필요 없다. task-022에서 `analyze/route.ts`는 비동기(202+폴링)로 옮겨갔지만 이 경로는 그대로
+ * 두었다: 근거는 "분석 실측 220초 + 재시도 시 nginx 600초 초과"였고 마인드맵 프롬프트는
+ * `Analysis.resultJson`만 입력으로 써서(`mindmapPrompt.ts`) 분석 프롬프트보다 훨씬 짧다.
+ * 이 경로의 실측치는 아직 없으므로, 같은 벽에 닿으면 같은 전환이 필요하다.
  */
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'

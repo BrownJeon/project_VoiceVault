@@ -132,8 +132,7 @@ function truncateForRetry(text: string, maxLen: number): string {
 /** `Analysis` 결과를 이메일 채널 형식(subject/text/html)으로 재구성한다(추출 관용 + ajv
  *  검증 + 1회 재시도 — `runJsonAnalysis`와 같은 흐름을 이 파일 안에서 직접 구현, 위 파일
  *  헤더 주석 참고). 실패(재시도까지 모두 실패)하면 예외를 던진다 — 호출부
- *  (`api/recordings/[id]/share/route.ts`)가 502로 응답한다(`analyze/route.ts`와 동일한
- *  실패 처리 관례). */
+ *  (`api/recordings/[id]/share/route.ts`)가 502로 응답한다. */
 export async function formatForEmail(
   source: ShareSourceData,
   chatFn: typeof chatMessages = chatMessages,

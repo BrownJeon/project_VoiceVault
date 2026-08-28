@@ -5,6 +5,15 @@
  * 동안 `GET /api/recordings/[id]`를 다시 불러 `transcript.progressPct`를 갱신하다가,
  * 응답이 TRANSCRIBED/FAILED로 바뀌면 스스로 멈춘다.
  *
+ * **task-022 R5 — 분석 진행 중에도 같은 폴링을 돌린다.** 템플릿 분석이 비동기가 되면서
+ * (`lib/recordings/analysisRunner.ts`) 결과·실패가 이 재조회로만 화면에 도착한다.
+ *
+ * 멈춤 조건을 `Recording.status === 'ANALYZING'` **하나로 두지 않는 이유**: 서로 다른
+ * 템플릿의 분석은 동시에 돌 수 있는데(중복 가드는 recording+template 조합 단위) 그중 하나가
+ * 먼저 끝나면 `Recording.status`가 ANALYZED/TRANSCRIBED로 돌아간다 — 그 값만 보면 아직 도는
+ * 분석이 있는데도 폴링이 멈춰, 남은 분석의 결과가 새로고침 전까지 안 보인다. 그래서 실제
+ * 근거는 **`analyses`에 `RUNNING` 행이 있는지**로 두고 `ANALYZING`은 보조로만 쓴다.
+ *
  * 폴링은 effect 본문 안에서 직접 정의한 async 함수(자기 재예약 `setTimeout` 체인)로
  * 구현한다 — `useCallback`으로 뽑아 effect가 그 함수를 "호출"하는 형태로 쓰면
  * `react-hooks/set-state-in-effect`가 "effect 본문에서 동기 setState"로 오판한다
@@ -84,7 +93,10 @@ export default function RecordingDetail({ id }: { id: string }) {
         setError(null)
         setData(json.recording)
 
-        const stillInProgress = json.recording.status === 'UPLOADED' || json.recording.status === 'TRANSCRIBING'
+        const status = json.recording.status
+        const analysisRunning =
+          status === 'ANALYZING' || (json.recording.analyses ?? []).some((a) => a.status === 'RUNNING')
+        const stillInProgress = status === 'UPLOADED' || status === 'TRANSCRIBING' || analysisRunning
         if (stillInProgress && !cancelled) {
           timer = setTimeout(tick, POLL_MS)
         }
@@ -217,7 +229,7 @@ export default function RecordingDetail({ id }: { id: string }) {
             analyses={data.analyses}
             mindMaps={data.mindMaps}
             transcriptContentVersion={data.transcript.contentVersion}
-            onAnalysisSettled={() => setReloadKey((k) => k + 1)}
+            onAnalysisChanged={() => setReloadKey((k) => k + 1)}
           />
         </>
       )}

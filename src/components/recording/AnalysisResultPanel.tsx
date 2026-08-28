@@ -10,6 +10,15 @@
  * 알 수 없었다. 폴백은 유지하되(분석 자체는 계속 가능해야 한다) 실패는 안내 + [다시 시도]로
  * 드러낸다. 진행 중 표시를 함께 넣는 이유는 상한이 3분대라 아무 표시가 없으면 "실패했는데
  * 조용한 것"과 "아직 오는 중"이 또다시 구분되지 않기 때문이다.
+ *
+ * **task-022 R2·R5 — 분석이 비동기가 되면서 이 컴포넌트가 결과·실패를 보는 유일한 창이 됐다.**
+ * `POST .../analyze`는 이제 202만 주고 끝나므로(`analysisRunner.ts` 참고) 성공도 실패도 이
+ * 화면에는 **폴링으로만** 도착한다. 그래서 두 가지를 여기서 책임진다:
+ *  ① 진행 중 표시 — 실측 220초짜리 작업이라 아무 표시가 없으면 task-021이 없앤 "실패인지
+ *    진행 중인지 모르는 상태"가 그대로 재발한다.
+ *  ② 내가 시작한 분석의 실패 알림 — `RUNNING` 행 id를 기억해 두고 그것이 `FAILED`로 바뀌면
+ *    이력 카드(접혀 있을 수 있다)와 별개로 상단에 사유를 띄운다. 동기 시절 응답 한 줄이
+ *    하던 일을 대신하는 자리다.
  */
 import { useEffect, useState } from 'react'
 import { isAnalysisStale } from '@/lib/recordings/staleness'
@@ -63,10 +72,12 @@ interface AnalysisResultPanelProps {
   /** 현재 `Transcript.contentVersion`. 이 값과 분석의 `transcriptVersion`이 다르면 그 분석은
    *  "수정 전 전사 기준"이다(task-015 IMP-002 §2). 전사가 없으면 null → stale 판정 안 함. */
   transcriptContentVersion?: number | null
-  /** 분석 실행이 **끝났을 때**(성공·실패 모두) 상세를 재조회하라는 신호. 실패도 포함하는
-   *  이유는 실패한 분석이 `FAILED` 이력 카드로 남고 그 카드에만 상세 사유가 실리기 때문이다
-   *  — 성공에만 알리면 사용자는 "왜 실패했는지"를 새로고침해야만 볼 수 있다(task-021 R1-c). */
-  onAnalysisSettled?: () => void
+  /** 분석 상태가 바뀌었을 수 있으니 상세를 재조회하라는 신호. task-022 전까지는 "분석이
+   *  끝났을 때"였지만(`onAnalysisSettled`), 이제 라우트가 202로 즉시 돌아오므로 **시작
+   *  시점**에도 부른다 — 상위가 재조회해야 `RUNNING` 행이 내려오고, 그때부터 상위의 폴링이
+   *  이어받는다. 접수 실패(402·409·검증 오류) 때도 부르는 이유는 그 실패가 서버에 이력을
+   *  남겼을 수 있기 때문이다(task-021 R1-c). */
+  onAnalysisChanged?: () => void
 }
 
 export default function AnalysisResultPanel({
@@ -74,14 +85,17 @@ export default function AnalysisResultPanel({
   analyses,
   mindMaps = [],
   transcriptContentVersion = null,
-  onAnalysisSettled,
+  onAnalysisChanged,
 }: AnalysisResultPanelProps) {
   const [templates, setTemplates] = useState<TemplateOption[] | null>(null)
   const [recommendations, setRecommendations] = useState<Recommendation[]>([])
   const [recommendStatus, setRecommendStatus] = useState<RecommendStatus>('loading')
   const [recommendAttempt, setRecommendAttempt] = useState(0)
   const [selectedId, setSelectedId] = useState<string>('')
-  const [running, setRunning] = useState(false)
+  /** 분석 **요청**(POST)이 왕복 중. 분석 자체가 도는 시간과 다르다 — 202는 즉시 온다. */
+  const [submitting, setSubmitting] = useState(false)
+  /** 이번 화면에서 시작시킨 분석의 id. 그 행이 `FAILED`로 바뀌면 상단에 사유를 띄운다(R2). */
+  const [startedAnalysisId, setStartedAnalysisId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
 
@@ -155,6 +169,14 @@ export default function AnalysisResultPanel({
   // 렌더 중 계산으로 대체한다(React 공식 권장 패턴: derive, don't sync).
   const effectiveSelectedId = selectedId || recommendations[0]?.templateId || ''
 
+  // 서버에서 내려온 `RUNNING` 행이 진행 중 표시의 유일한 근거다 — 이 컴포넌트의 로컬 상태로
+  // 흉내 내면 새로고침·다른 탭에서 시작한 분석이 보이지 않는다(비동기 전환의 핵심 이점 상실).
+  const runningAnalyses = analyses.filter((a) => a.status === 'RUNNING')
+  const runningTemplateIds = new Set(runningAnalyses.map((a) => a.templateId))
+  const startedFailure = startedAnalysisId
+    ? analyses.find((a) => a.id === startedAnalysisId && a.status === 'FAILED')
+    : undefined
+
   /** `templateId`를 명시하면 그 템플릿으로 재분석한다(stale 배지의 [다시 분석] 버튼) —
    *  생략하면 상단 셀렉트의 선택값을 쓴다. 어느 경로든 같은 analyze API를 타므로 과금
    *  확인 UX(402 응답)와 실행 계약이 하나로 유지된다. */
@@ -164,28 +186,36 @@ export default function AnalysisResultPanel({
       setError('템플릿을 선택하세요')
       return
     }
-    setRunning(true)
+    setSubmitting(true)
     setError(null)
+    // 직전 실행의 실패 안내를 끈다 — 새로 시작한 분석의 결과와 섞이면 안 된다.
+    setStartedAnalysisId(null)
     try {
       const res = await fetch(`/api/recordings/${recordingId}/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ templateId: targetTemplateId }),
       })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        analysis?: { id?: string }
+      }
       if (!res.ok || !data.ok) {
-        setError(data.error || '분석에 실패했습니다')
-        // 실패도 이력을 갱신한다 — FAILED 카드에만 상세 사유(errorMessage)가 실리는데,
-        // 이전에는 새로고침 전까지 그 카드가 나타나지 않았다(R1-c).
-        onAnalysisSettled?.()
+        // 접수 단계 실패(402 잔액 부족 · 409 중복/전사 미완료 · 404 …). 서버 문구를 그대로
+        // 쓴다 — 고정 문구로 덮으면 task-021이 없앤 "무엇이 왜"가 다시 사라진다.
+        setError(data.error || '분석을 시작하지 못했습니다')
+        onAnalysisChanged?.()
         return
       }
-      onAnalysisSettled?.()
+      // 202 — **접수만** 됐다. 결과도 실패도 상위 폴링으로만 도착하므로 그 id를 기억해 둔다.
+      if (typeof data.analysis?.id === 'string') setStartedAnalysisId(data.analysis.id)
+      onAnalysisChanged?.()
     } catch {
       // 네트워크 계층 실패 — 서버에는 아무 이력도 남지 않았을 수 있어 재조회하지 않는다.
-      setError('분석 중 오류가 발생했습니다')
+      setError('분석 요청 중 오류가 발생했습니다')
     } finally {
-      setRunning(false)
+      setSubmitting(false)
     }
   }
 
@@ -266,13 +296,32 @@ export default function AnalysisResultPanel({
 
         {error && <p className="text-sm text-red-600">{error}</p>}
 
+        {/* R2 — 내가 시작한 분석이 실패로 끝났다. 이력 카드에도 같은 문구가 실리지만 그
+            카드는 접혀 있을 수 있어, 실패 사실 자체는 여기서 한 번 더 드러낸다. */}
+        {startedFailure && (
+          <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2">
+            <p className="text-xs font-medium text-red-700">분석이 실패했습니다</p>
+            <pre className="mt-1 whitespace-pre-wrap text-xs text-red-700">
+              {startedFailure.errorMessage ?? '실패 사유가 기록되지 않았습니다'}
+            </pre>
+          </div>
+        )}
+
+        {/* R5 — 실측 220초짜리 작업이라 표시가 없으면 "실패인지 진행 중인지" 알 수 없다. */}
+        {runningAnalyses.length > 0 && (
+          <p className="rounded-md bg-neutral-50 px-3 py-2 text-xs text-neutral-600">
+            분석이 진행 중입니다({runningAnalyses.length}건). 완료되면 이 화면에 자동으로 표시됩니다 —
+            이 창을 닫아도 분석은 계속됩니다.
+          </p>
+        )}
+
         <button
           type="button"
-          disabled={running || !effectiveSelectedId}
+          disabled={submitting || !effectiveSelectedId || runningTemplateIds.has(effectiveSelectedId)}
           onClick={() => void runAnalysis()}
           className="self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
         >
-          {running ? '분석 중…' : '분석 실행'}
+          {runningTemplateIds.has(effectiveSelectedId) ? '분석 중…' : submitting ? '요청 중…' : '분석 실행'}
         </button>
       </div>
 
@@ -311,11 +360,11 @@ export default function AnalysisResultPanel({
                       걸려서, 오타 하나에 분석이 통째로 다시 도는 것은 사용자 기대 위반이다. */}
                   <button
                     type="button"
-                    disabled={running}
+                    disabled={submitting || runningTemplateIds.has(a.templateId)}
                     onClick={() => void runAnalysis(a.templateId)}
                     className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-800 disabled:opacity-50"
                   >
-                    {running ? '분석 중…' : '다시 분석'}
+                    {runningTemplateIds.has(a.templateId) ? '분석 중…' : submitting ? '요청 중…' : '다시 분석'}
                   </button>
                 </div>
               )}

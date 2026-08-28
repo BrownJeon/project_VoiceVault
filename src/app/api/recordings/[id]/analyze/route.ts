@@ -1,36 +1,64 @@
 /**
- * POST /api/recordings/[id]/analyze — 템플릿 선택 → home-m4-api 분석 실행 → `Analysis`
- * 레코드 생성/갱신(task-003 developer 담당). body: `{ templateId: string }`.
+ * POST /api/recordings/[id]/analyze — 템플릿 선택 → 분석 **시작**. body: `{ templateId: string }`.
  *
- * analyst §3-2 `runTemplateAnalysis` 실행 흐름을 그대로 따른다 — 1차 시도 실패 시 위반
- * 사항을 명시한 재시도 1회, 그래도 실패하면 `Analysis.status = FAILED`(원문 raw는 서버
- * 로그로만 남기고 응답/DB에는 위반 목록만 노출 — analyst §3-2 "→ 호출측" 절 그대로).
+ * analyst §3-2 `runTemplateAnalysis` 실행 흐름은 그대로다(1차 실패 시 위반 사항을 명시한
+ * 재시도 1회, 그래도 실패하면 `Analysis.status = FAILED`) — 다만 **그 흐름이 요청 안에서
+ * 돌지 않는다.**
  *
- * 동기 실행: LLM 호출(상한은 `llmBudget`이 프롬프트 길이에서 유도 — 현재 계수로 이 경로는
- * 약 200~240초) × 최대 2회로 응답까지 오래 걸릴 수 있지만, 진행률 개념이 없는 단발 분석이라
- * 파이프라인(`whisper/pipeline.ts`)처럼 fire-and-forget+폴링 구조를 두지 않고 요청을 그대로
- * await한다 — analyst 의사코드가 "호출측"을 동기 호출자로 전제.
+ * ## 비동기 실행(task-022 R1)
  *
- * LLM 호출 직전 `checkAndCharge(userId, 'LLM_ANALYZE')`(task-010)로 선차감하고, 잔액 부족
- * 시 402로 거부한다. 분석이 실패하면(FAILED) 선차감분을 환불한다.
+ * 이 핸들러가 요청 안에서 하는 일은 검증 · 선차감 · `Analysis`(RUNNING) 생성 ·
+ * `Recording.status='ANALYZING'`까지고, LLM 호출부터는 `runAnalysisJob`을 `await` 없이
+ * 시작한 뒤 **202 Accepted**로 즉시 반환한다. 이유·대가는 `lib/recordings/analysisRunner.ts`
+ * 상단 "실행 모델" 주석에 있다(요약: 성공하는 호출조차 nginx 600초 안에 안 들어온다).
  *
- * task-021 R1-c — 분석은 사용자가 버튼을 눌러 시작하는 명시적 동작이라 **실패 사유가 화면에
- * 도달해야 한다.** 이전에는 어떤 실패든 응답이 `error: '분석에 실패했습니다'` 한 줄이라,
- * 시간 초과인지 스키마 위반인지 사용자가 구분할 수 없었다(시간 초과는 재시도가 유효하고
- * 스키마 위반은 그렇지 않아서, 사용자가 취할 행동이 정반대다).
+ * **201이 아니라 202인 이유**: 이 응답이 만들어 놓은 것은 결과가 아니라 *예약*이다. 201은
+ * "요청한 리소스가 완성됐다"는 뜻이라, 받는 쪽이 본문을 최종 결과로 취급해도 규약상 틀리지
+ * 않는다. 여기서 돌려주는 `Analysis`는 `resultJson`이 비어 있는 `RUNNING` 행이고, 클라이언트는
+ * **반드시 폴링해야** 결과를 얻는다 — 그 사실을 상태 코드 자체가 말하게 두는 편이 낫다.
+ * (업로드 라우트가 201인 것과 갈리는데, 그쪽은 `Recording`이라는 완성된 리소스를 실제로
+ *  만들어 내놓는다. 여기서 완성되는 리소스는 없다.)
+ *
+ * ## 중복 실행 방지(R4)
+ *
+ * 즉시 반환하면 같은 조합(recording+template)에 대해 버튼 연타·다중 탭으로 분석이 겹칠 수
+ * 있다 — 겹치면 과금이 두 번 되고 `Recording.status`를 서로 덮어쓴다. 그래서 "RUNNING 조회 →
+ * 선차감 → RUNNING 행 생성"을 `withUserLock('analyze:<recordingId>')`으로 묶어 한 번에 하나만
+ * 통과시키고, 이미 RUNNING이면 **409**로 거절한다.
+ *
+ * **409(거절)를 고른 이유** — 기존 RUNNING 분석을 200으로 되돌려주는 선택지도 있었지만,
+ * 그러면 "지금 시작됐다"는 잘못된 인상을 준다. 특히 사용자가 전사를 고친 **뒤** 다시 누른
+ * 경우가 위험하다: 돌고 있는 분석은 수정 **전** 전사를 읽었으므로(`transcriptVersion` 스탬프),
+ * 그걸 새 실행인 양 넘겨주면 사용자는 수정이 반영된 결과라고 믿게 된다. 이 라우트가 이미
+ * "전사가 아직 완료되지 않았습니다"를 409로 거절하고 있어 관례도 같다. 거절이므로 과금도
+ * 하지 않는다(따라서 환불할 것도 없다).
+ *
+ * **락의 한계**: `withUserLock`은 프로세스 로컬이다. `ecosystem.config.js`가 Next.js를
+ * `instances: 1`로 띄우므로 현재 배포 토폴로지에서는 충분하지만, 다중 인스턴스로 가면 이
+ * 가드는 DB 유니크 제약이나 분산 락으로 교체해야 한다(`vault/userLock.ts` 헤더와 같은 조건).
  */
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import type { Prisma } from '@prisma/client'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { buildAnalysisMessages, buildVars, type JsonSchemaNode } from '@/lib/ai/promptBuilder'
-import { runJsonAnalysis, AnalysisSchemaError } from '@/lib/ai/schemaValidate'
-import { LlmTimeoutError } from '@/lib/ai/llmClient'
-import { regenerateRecordingDerivatives } from '@/lib/recordings/derivatives'
-import { checkAndCharge, refundCharge } from '@/lib/billing/usageMeter'
+import { runAnalysisJob } from '@/lib/recordings/analysisRunner'
+import { withUserLock } from '@/lib/vault/userLock'
+import { checkAndCharge } from '@/lib/billing/usageMeter'
+import type { ChargeDenied, ChargeSuccess } from '@/lib/billing/usageMeter'
 
 export const dynamic = 'force-dynamic'
+
+/** 같은 녹음에 대한 "중복 검사 → 과금 → RUNNING 생성" 임계구역 키. `recording-sync:` ·
+ *  `recording:` · `moc:`과 다른 키이고, 이 구간 안에서 다른 락을 잡지 않아 교착이 없다. */
+export function analyzeLockKey(recordingId: string): string {
+  return `analyze:${recordingId}`
+}
+
+type StartOutcome =
+  | { kind: 'started'; analysis: { id: string; status: string }; charge: ChargeSuccess }
+  | { kind: 'duplicate'; analysisId: string }
+  | { kind: 'denied'; charge: ChargeDenied }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
@@ -54,6 +82,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!recording.transcript || recording.status === 'UPLOADED' || recording.status === 'TRANSCRIBING') {
     return NextResponse.json({ ok: false, error: '전사가 아직 완료되지 않았습니다' }, { status: 409 })
   }
+  // 아래 임계구역은 콜백이라 `recording.transcript`의 좁혀진 타입이 그 안까지 따라가지
+  // 않는다 — non-null 단언 대신 여기서 한 번 꺼내 둔다.
+  const transcript = recording.transcript
 
   const template = await prisma.template.findUnique({ where: { id: templateId } })
   if (!template || (!template.isSystem && template.userId !== session.user.id)) {
@@ -64,7 +95,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const vars = buildVars(
     { title: recording.title, createdAt: recording.createdAt, topic: recording.topic, purpose: recording.purpose, issues: recording.issues },
     recording.speakers.map((s) => ({ label: s.label, displayName: s.displayName })),
-    recording.transcript.segments.map((seg) => {
+    transcript.segments.map((seg) => {
       const speaker = seg.speakerId ? speakerById.get(seg.speakerId) : null
       return {
         seq: seg.seq,
@@ -77,88 +108,67 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const messages = buildAnalysisMessages(vars, template.promptTemplate, template.outputSchema as JsonSchemaNode)
 
-  // LLM 호출 전 선차감(task-010 analyst 산출물4). ajv 재시도(schemaValidate.ts 내부)는
-  // runJsonAnalysis 한 번의 호출로 간주되므로 여기서 한 번만 청구한다 — 추가 차감 없음.
-  const charge = await checkAndCharge(session.user.id, 'LLM_ANALYZE')
-  if (!charge.allowed) return NextResponse.json(charge.body, { status: charge.status })
+  // ── 임계구역(R4) ────────────────────────────────────────────────────────────
+  // 중복 검사와 RUNNING 생성 사이에 다른 요청이 끼어들면 가드가 무의미해진다(둘 다 "없음"을
+  // 보고 둘 다 생성). await 경계마다 실제로 벌어질 수 있는 창이라 락으로 닫는다.
+  const outcome = await withUserLock<StartOutcome>(analyzeLockKey(recording.id), async () => {
+    const running = await prisma.analysis.findFirst({
+      where: { recordingId: recording.id, templateId: template.id, status: 'RUNNING' },
+      select: { id: true },
+      orderBy: { createdAt: 'desc' },
+    })
+    if (running) return { kind: 'duplicate', analysisId: running.id }
 
-  // `transcriptVersion`은 **세그먼트를 읽은 시점**(위 findUnique)의 값을 스탬프한다 —
-  // 이 create 시점의 값을 다시 조회하면 안 된다(task-015 IMP-002 analyst §2·§4-3). LLM 호출은
-  // 유도된 상한×2가 걸려서 그 사이에 전사 수정이 커밋될 수 있는데, "읽은 시점" 버전을 남겨야
-  // 완성된 분석이 "수정 전 전사 기준"이라는 사실이 정확히 기록되어 stale로 판정된다.
-  const analysis = await prisma.analysis.create({
-    data: {
-      recordingId: recording.id,
-      templateId: template.id,
-      status: 'RUNNING',
-      transcriptVersion: recording.transcript.contentVersion,
-    },
+    // LLM 호출 전 선차감(task-010 analyst 산출물4). ajv 재시도(schemaValidate.ts 내부)는
+    // runJsonAnalysis 한 번의 호출로 간주되므로 여기서 한 번만 청구한다 — 추가 차감 없음.
+    const charge = await checkAndCharge(session.user.id, 'LLM_ANALYZE')
+    if (!charge.allowed) return { kind: 'denied', charge }
+
+    // `transcriptVersion`은 **세그먼트를 읽은 시점**(위 findUnique)의 값을 스탬프한다 —
+    // 이 create 시점의 값을 다시 조회하면 안 된다(task-015 IMP-002 analyst §2·§4-3). LLM 호출은
+    // 유도된 상한×2가 걸려서 그 사이에 전사 수정이 커밋될 수 있는데, "읽은 시점" 버전을 남겨야
+    // 완성된 분석이 "수정 전 전사 기준"이라는 사실이 정확히 기록되어 stale로 판정된다.
+    const analysis = await prisma.analysis.create({
+      data: {
+        recordingId: recording.id,
+        templateId: template.id,
+        status: 'RUNNING',
+        transcriptVersion: transcript.contentVersion,
+      },
+    })
+    await prisma.recording.update({ where: { id: recording.id }, data: { status: 'ANALYZING' } })
+    return { kind: 'started', analysis, charge }
   })
-  await prisma.recording.update({ where: { id: recording.id }, data: { status: 'ANALYZING' } })
 
-  try {
-    const result = await runJsonAnalysis({
-      messages,
-      schema: template.outputSchema as object,
-      callOpts: { temperature: 0.2 }, // 상한은 llmBudget이 프롬프트 길이에서 유도(task-021)
-    })
-
-    const [updated] = await prisma.$transaction([
-      prisma.analysis.update({
-        where: { id: analysis.id },
-        data: { status: 'DONE', resultJson: result.data as Prisma.InputJsonValue, errorMessage: null },
-      }),
-      prisma.recording.update({ where: { id: recording.id }, data: { status: 'ANALYZED' } }),
-    ])
-
-    // fire-and-forget — Phase 1 파이프라인(`src/app/api/recordings/route.ts`)과 동일한
-    // 실행 모델. vault 노트·KB 색인은 부가 기능이라 실패해도 Analysis는 DONE으로 남아야
-    // 한다(task-005 "실패해도 Analysis 자체는 정상 완료로 남게", task-008 동일).
-    //
-    // task-015 IMP-002 — 두 재생성을 각각 호출하던 것을 `regenerateRecordingDerivatives`
-    // 하나로 합쳤다. 전사 수정(IMP-002)·화자명 수정(IMP-002b)이라는 새 트리거가 생기면서
-    // 같은 recordingId에 대한 재생성이 서로 다른 경로에서 겹칠 수 있게 됐고, 그때 늦게
-    // 시작한 쪽이 먼저 끝나 옛 스냅샷을 최종본으로 남기는 것을 `recording-sync:` 락으로
-    // 막는다(analyst §4-4).
-    regenerateRecordingDerivatives(recording.id, `api/recordings/${id}/analyze`).catch((e) => {
-      console.error(`[api/recordings/${id}/analyze] 파생물 재생성 실패 recording=${recording.id}`, e)
-    })
-
-    return NextResponse.json({ ok: true, analysis: updated, attempts: result.attempts })
-  } catch (e) {
-    // R1-c — 실패 사유를 세 갈래로 나눈다. 사용자가 취할 행동이 서로 다르기 때문이다:
-    //  · 시간 초과 → 그대로 재시도하면 될 확률이 높다(응답시간이 13.8~80.8초로 6배 출렁이고
-    //    그중 일부만 상한을 넘는다 — llmBudget.ts 헤더의 실측 근거).
-    //  · 스키마 위반 → 재시도해도 같은 템플릿·같은 전사면 반복될 공산이 크다. 위반 목록은
-    //    이력 카드의 `errorMessage`에 이미 전문이 실리므로 상단 한 줄은 그쪽을 가리킨다.
-    //  · 그 밖 → 원인을 특정할 근거가 없으므로 아무것도 단정하지 않는다.
-    const timeout = e instanceof LlmTimeoutError ? e : null
-    const violations = timeout
-      ? [`분석이 응답 시간 상한(${timeout.timeoutSec}초)을 넘겨 중단됐습니다. 잠시 후 다시 시도해 주세요.`]
-      : e instanceof AnalysisSchemaError
-        ? e.violations
-        : ['분석 중 오류가 발생했습니다']
-    const errorLine = timeout
-      ? violations[0]
-      : e instanceof AnalysisSchemaError
-        ? '분석 결과가 형식 검증을 통과하지 못했습니다. 아래 분석 이력에서 상세 내용을 확인하세요.'
-        : '분석에 실패했습니다'
-    console.error(`[api/recordings/${id}/analyze] 분석 실패 template=${templateId}`, e)
-
-    // 선차감분 환불(TOKEN plan만 실제로 원장에 되돌아간다 — usageMeter.ts `refundCharge` 주석 참고).
-    await refundCharge(session.user.id, charge, 'REFUND_LLM_FAILED').catch((refundErr) => {
-      console.error(`[api/recordings/${id}/analyze] 분석 실패 환불 처리 중 오류`, refundErr)
-    })
-
-    const [updated] = await prisma.$transaction([
-      prisma.analysis.update({
-        where: { id: analysis.id },
-        data: { status: 'FAILED', errorMessage: violations.join('\n') },
-      }),
-      // 재시도가 바로 가능하도록 TRANSCRIBED로 되돌린다(ANALYZING에 갇히지 않게).
-      prisma.recording.update({ where: { id: recording.id }, data: { status: 'TRANSCRIBED' } }),
-    ])
-
-    return NextResponse.json({ ok: false, error: errorLine, analysis: updated }, { status: 502 })
+  if (outcome.kind === 'duplicate') {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: '이 템플릿의 분석이 이미 진행 중입니다. 완료되면 아래 분석 이력에 표시됩니다.',
+        analysisId: outcome.analysisId,
+      },
+      { status: 409 },
+    )
   }
+  if (outcome.kind === 'denied') {
+    return NextResponse.json(outcome.charge.body, { status: outcome.charge.status })
+  }
+
+  // fire-and-forget — 여기서 `await`하면 이 라운드의 전제가 통째로 무너진다(analysisRunner.ts
+  // 상단 "실행 모델"). `runAnalysisJob`은 자체적으로 실패를 삼켜 환불·FAILED 기록까지 끝내므로
+  // 이 `.catch`는 그 실패 처리마저 실패했을 때의 마지막 backstop이다(unhandledRejection 방지).
+  void runAnalysisJob({
+    analysisId: outcome.analysis.id,
+    recordingId: recording.id,
+    templateId: template.id,
+    userId: session.user.id,
+    charge: outcome.charge,
+    messages,
+    schema: template.outputSchema as object,
+    ctx: `api/recordings/${id}/analyze`,
+  }).catch((e) => {
+    console.error(`[api/recordings/${id}/analyze] 분석 백그라운드 실행 실패 analysis=${outcome.analysis.id}`, e)
+  })
+
+  return NextResponse.json({ ok: true, analysis: outcome.analysis }, { status: 202 })
 }

@@ -3,8 +3,9 @@
 /**
  * `/ask/[threadId]`의 실제 채팅 UI(task-008). 메시지 전송은
  * `POST /api/ask/threads/[threadId]/messages`(scope 포함) 한 번으로 사용자 메시지 저장
- * +LLM 응답 생성까지 끝난다 — 폴링이 필요 없는 동기 요청(`analyze` 라우트와 동일 실행
- * 모델, `AnalysisResultPanel.tsx`가 동일 패턴을 이미 쓰고 있다면 참고).
+ * +LLM 응답 생성까지 끝난다 — 폴링이 필요 없는 동기 요청이다. (task-022에서 `analyze`
+ * 라우트는 비동기로 옮겨갔다 — 이 경로는 프롬프트가 검색 결과 몇 청크로 짧아 그대로 뒀고,
+ * 실측치는 없다.)
  *
  * 인용 chip: RECORDING 출처는 `/recordings/{sourceId}#t-{floor(startSec)}`로 이동한다
  * (`TranscriptViewer.tsx`의 `id="t-<floor(startSec)>"`와 정확히 맞물림). KNOWLEDGE 출처는

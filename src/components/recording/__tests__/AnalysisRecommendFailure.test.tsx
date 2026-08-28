@@ -138,34 +138,61 @@ describe('AnalysisResultPanel — 추천 실패 노출(R1-b)', () => {
   })
 })
 
-describe('AnalysisResultPanel — 분석 실패 노출(R1-c)', () => {
+/**
+ * task-022 이후 analyze 라우트는 LLM 실패로 5xx를 내지 않는다(202로 접수하고 끝). 여기 남는
+ * 것은 **접수 단계** 실패(402 잔액 부족 · 409 중복/전사 미완료 · 404)이고, 그 문구가 서버가
+ * 준 그대로 보여야 한다는 계약은 그대로다.
+ */
+describe('AnalysisResultPanel — 접수 실패 노출(R1-c)', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     recommendResponses = [{ ok: true, recommendations: [{ templateId: 'tpl-1', reason: 'r' }] }]
-    analyzeResponse = { httpOk: true, status: 200, body: { ok: true } }
+    analyzeResponse = { httpOk: true, status: 202, body: { ok: true, analysis: { id: 'an-1' } } }
     setupFetch()
   })
 
   test('서버가 준 실패 사유를 그대로 보여준다(고정 문구로 덮어쓰지 않는다)', async () => {
     analyzeResponse = {
       httpOk: false,
-      status: 502,
-      body: { ok: false, error: '분석이 응답 시간 상한(200초)을 넘겨 중단됐습니다. 잠시 후 다시 시도해 주세요.' },
+      status: 402,
+      body: { ok: false, error: '토큰 잔액이 부족합니다. 충전 후 다시 시도해 주세요.' },
     }
 
     renderPanel()
     await clickRunAnalysis()
 
-    expect(await screen.findByText(/응답 시간 상한\(200초\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/토큰 잔액이 부족합니다/)).toBeInTheDocument()
   })
 
-  test('실패해도 상세를 재조회한다 — FAILED 이력 카드에만 실린 상세 사유가 즉시 보이게', async () => {
-    analyzeResponse = { httpOk: false, status: 502, body: { ok: false, error: '분석에 실패했습니다' } }
-    const onAnalysisSettled = jest.fn()
+  test('R4 — 중복 실행 거절(409)도 문구로 드러난다', async () => {
+    analyzeResponse = {
+      httpOk: false,
+      status: 409,
+      body: { ok: false, error: '이 템플릿의 분석이 이미 진행 중입니다. 완료되면 아래 분석 이력에 표시됩니다.', analysisId: 'an-old' },
+    }
 
-    renderPanel({ onAnalysisSettled })
+    renderPanel()
     await clickRunAnalysis()
 
-    await waitFor(() => expect(onAnalysisSettled).toHaveBeenCalled())
+    expect(await screen.findByText(/이미 진행 중입니다/)).toBeInTheDocument()
+  })
+
+  test('접수 실패도 상세를 재조회한다 — 서버에 이력이 남았을 수 있다', async () => {
+    analyzeResponse = { httpOk: false, status: 402, body: { ok: false, error: '잔액 부족' } }
+    const onAnalysisChanged = jest.fn()
+
+    renderPanel({ onAnalysisChanged })
+    await clickRunAnalysis()
+
+    await waitFor(() => expect(onAnalysisChanged).toHaveBeenCalled())
+  })
+
+  test('R1 — 202 접수도 상세 재조회를 트리거한다(RUNNING 행이 내려와야 폴링이 이어받는다)', async () => {
+    const onAnalysisChanged = jest.fn()
+
+    renderPanel({ onAnalysisChanged })
+    await clickRunAnalysis()
+
+    await waitFor(() => expect(onAnalysisChanged).toHaveBeenCalled())
   })
 })
