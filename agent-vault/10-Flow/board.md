@@ -10,7 +10,12 @@ tags:
 
 ## Todo
 
-- **[사용자 지시] 모바일 UX 개선 8건 (작업절차서 완성)** → [[task-023-mobile-ux-round]]
+- **[사용자 지시·선결 확인 대기] 모바일 UX 개선 8건 중 항목 1(프로필·결제 화면)** — 나머지 7건(2·3·4·5·6·7·8)은
+  라운드 A·B·C로 전부 완료·배포. **1번의 "데이터를 어디에 보관할 것인지 선택" 요구가 원문에서 잘려 있어
+  사용자 확인이 필요하다.** 추측 구현 금지 → [[task-023-mobile-ux-round]]
+
+- **실기기(갤럭시 S26 플러스) 육안 확인** — 라운드 A·B·C 전부 코드·빌드 검증만 거쳤다.
+  확인 항목 목록은 [[task-023-mobile-ux-round]]의 각 라운드 절 참조
 
 - **고아 RUNNING × 409 가드 상호작용** — 고아 `Analysis.status='RUNNING'`이 같은 템플릿의 재분석을
   **영구히 409로 차단**한다(`analyze/route.ts:116`의 중복 가드가 RUNNING 존재만 봄). 표시 계층으로는
@@ -34,11 +39,16 @@ tags:
 
 ## Doing
 
-- **task-023 라운드 C(항목 6·7 진행률)** — 사양 확정([[task-023-roundC-progress-spec]]), Developer 구현 중
+_(없음)_
 
 ## Review
 
 ## Done
+
+- **task-023 라운드 C(항목 6 분석 진행률·7 전사 진행내역)** — "80% 침묵"(화자분리 18분 동안 설명 없음)이
+  실질 대상. `progressPct`·`durationSec` 역산으로 **스키마 변경 0**, 서버 DB 쓰기 증가 0. 무한 폴링 차단 +
+  고아 `UPLOADED` 앵커 폴백. Analyst 사양→Developer→Reviewer 완전PASS→QA PASS. 배포 `c838187`,
+  jest 97스위트 **1192통과**(순수함수 90케이스, 결합 반증 확인) → [[task-023-mobile-ux-round]]
 
 - **task-023 라운드 B(항목 2 모바일 전면 대응)** — 갤럭시 S26+ 412px 기준. 드로어 네비(포커스 계약 포함)·
   sticky 헤더·44px 터치 대상 147곳·가로 스크롤 격리·`content-visibility`(가상화는 Ask 인용 딥링크 계약
