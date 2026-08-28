@@ -44,7 +44,12 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
   }
 
-  return NextResponse.json({ ok: true, recording })
+  // `now` — 이 응답을 만든 **서버 기준 시각**(task-023 라운드 C, 사양 §2-3).
+  // 화면이 전사·분석의 경과 시간과 "정체" 여부를 `createdAt`과의 차이로 재는데, 그 기준을
+  // 단말 시계로 두면 시계가 어긋난 기기에서 멀쩡히 도는 작업이 정체로 표시된다(모바일에서
+  // 실제로 흔한 오차다). 클라이언트는 폴링마다 `skew = now − Date.now()`를 갱신해 보정한다.
+  // DB 왕복 0(프로세스 내 `new Date()`)이고, 필드 추가라 기존 클라이언트는 무시한다.
+  return NextResponse.json({ ok: true, recording, now: new Date().toISOString() })
 }
 
 /**

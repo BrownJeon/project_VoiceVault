@@ -34,12 +34,16 @@ tags:
 
 ## Doing
 
-- **task-023 라운드 B(항목 2 모바일 전면 대응)** — Developer 구현 중
-- **task-023 라운드 C(항목 6·7 진행률)** — Analyst 사양 확정([[task-023-roundC-progress-spec]]), Developer 착수 대기
+- **task-023 라운드 C(항목 6·7 진행률)** — 사양 확정([[task-023-roundC-progress-spec]]), Developer 구현 중
 
 ## Review
 
 ## Done
+
+- **task-023 라운드 B(항목 2 모바일 전면 대응)** — 갤럭시 S26+ 412px 기준. 드로어 네비(포커스 계약 포함)·
+  sticky 헤더·44px 터치 대상 147곳·가로 스크롤 격리·`content-visibility`(가상화는 Ask 인용 딥링크 계약
+  때문에 기각). Developer→Reviewer(조건부→완전PASS)→QA PASS. 배포 `be9deb0`,
+  jest 96스위트 **1102통과**(드로어 회귀 12개 추가) → [[task-023-mobile-ux-round]]
 
 - **task-023 라운드 A(항목 3 가독성·4 카드전체클릭·5 복귀버튼·8 상세배치)** — 시맨틱 색 토큰 9종으로
   전 화면 전환(36파일), stretched-link, BackLink, 상세 재배치. Developer→Reviewer(조건부→완전PASS)

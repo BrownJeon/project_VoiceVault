@@ -51,19 +51,21 @@ describe('AnalysisResultPanel — 진행 중 표시(R5)', () => {
     setupFetch()
   })
 
+  // task-023 라운드 C §3-6 — 한 줄 요약이 RUNNING 행별 카드가 됐다(템플릿명 + 경과 시간).
+  // 고정하는 성질은 그대로다: **서버가 내려준 RUNNING 행**이 표시의 유일한 근거라는 것.
   test('서버가 RUNNING 행을 내려주면 진행 중임을 알린다(로컬 상태가 아니라 서버 상태 기준)', async () => {
     render(<AnalysisResultPanel recordingId="rec-1" analyses={[analysis()]} />)
 
-    expect(await screen.findByText(/분석이 진행 중입니다\(1건\)/)).toBeInTheDocument()
+    expect(await screen.findByText(/회의록 분석 진행 중 — 0초 경과/)).toBeInTheDocument()
     // 탭을 닫아도 된다는 사실이 이번 전환의 사용자 이득이라 명시한다.
-    expect(screen.getByText(/이 창을 닫아도 분석은 계속됩니다/)).toBeInTheDocument()
+    expect(screen.getByText(/이 화면을 닫아도 분석은 계속됩니다/)).toBeInTheDocument()
   })
 
   test('RUNNING이 없으면 진행 중 표시를 띄우지 않는다', async () => {
     render(<AnalysisResultPanel recordingId="rec-1" analyses={[analysis({ status: 'DONE', resultJson: { a: 1 } })]} />)
 
     await waitFor(() => expect(global.fetch).toHaveBeenCalled())
-    expect(screen.queryByText(/분석이 진행 중입니다/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/분석 진행 중/)).not.toBeInTheDocument()
   })
 
   test('R4 — 그 템플릿이 이미 도는 중이면 [분석 실행]을 다시 누를 수 없다', async () => {

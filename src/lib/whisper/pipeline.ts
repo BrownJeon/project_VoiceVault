@@ -20,6 +20,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { prisma } from '@/lib/db'
 import { resolveRowScaledTxTimeoutMs, TX_MAX_WAIT_MS } from '@/lib/txBudget'
+import { TRANSCRIBE_CHUNK_SEC } from '@/lib/recordings/progressStages'
 import { transcribeChunk, diarize } from '@/lib/whisper/client'
 import {
   mergeChunks,
@@ -31,8 +32,12 @@ import {
 } from '@/lib/whisper/alignSpeakers'
 
 /** 청크 길이(초) — analyst 확정값(10분). 총 처리량에 거의 영향 없고 진행률 UX/경계
- *  아티팩트/재시도 비용의 절충점(analyst 진행기록 "산출물 1" 표 B). */
-const CHUNK_SEC = 600
+ *  아티팩트/재시도 비용의 절충점(analyst 진행기록 "산출물 1" 표 B).
+ *
+ *  task-023 라운드 C에서 `lib/recordings/progressStages.ts`로 옮겼다 — 화면이 이 값으로
+ *  총 청크 수를 역산하기 때문이다(`deriveChunkProgress`). 두 벌이 되면 여기만 바꿨을 때
+ *  화면이 조용히 틀린 청크 수를 말한다. 이름은 이 파일의 기존 사용처를 위해 유지한다. */
+const CHUNK_SEC = TRANSCRIBE_CHUNK_SEC
 
 /**
  * ── 세그먼트 영속화 트랜잭션 (task-019) ─────────────────────────────────────
@@ -150,6 +155,7 @@ export interface RunPipelineOptions {
 export async function runTranscriptionPipeline(recordingId: string, opts: RunPipelineOptions = {}): Promise<void> {
   const recording = await prisma.recording.findUniqueOrThrow({ where: { id: recordingId } })
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vv-pipeline-'))
+  const pipelineStartedAt = Date.now()
 
   try {
     await prisma.recording.update({ where: { id: recordingId }, data: { status: 'TRANSCRIBING' } })
@@ -183,12 +189,34 @@ export async function runTranscriptionPipeline(recordingId: string, opts: RunPip
 
     const totalDurationSec = chunkResults.reduce((sum, c) => sum + c.durationSec, 0)
 
+    // ── 단계 경계 실측 로그 (task-023 라운드 C, 사양 §7) ──────────────────────
+    // 전사 소요의 실측 표본이 35분 녹음 **1건**뿐이라, 진행 표시의 정체 임계(§2-5)가
+    // 잠정값에 머물러 있다. DB·응답과 무관한 이 두 줄이 다음 실사용 업로드부터 계수를
+    // 자동으로 쌓는다 — 없으면 근거가 영원히 1점이다(txBudget의 `elapsed=` 관례 그대로).
+    //
+    // 시작 줄의 `elapsed=`는 파이프라인 시작부터의 누적이라 **ffmpeg 정규화·분할 + 청크
+    // 전사 몫**(§7이 지목한 미실측 항목)이 여기서 역산된다. 완료 줄의 `elapsed=`가
+    // 화자분리 단독 몫이다(현재 유일한 실측: 35분 녹음 → 약 18분).
+    const diarizeStartedAt = Date.now()
+    console.info(
+      `[whisper/pipeline] recording=${recordingId} 화자분리 시작 — ` +
+        `audioSec=${Math.round(totalDurationSec)} chunks=${chunkPaths.length} ` +
+        `elapsed=${diarizeStartedAt - pipelineStartedAt}ms`,
+    )
+
     const diarizeResult = await diarize(normPath, {
       numSpeakers: opts.numSpeakers,
       minSpeakers: opts.numSpeakers == null ? (opts.minSpeakers ?? 1) : undefined,
       maxSpeakers: opts.numSpeakers == null ? (opts.maxSpeakers ?? 8) : undefined,
       durationSec: totalDurationSec,
     })
+
+    console.info(
+      `[whisper/pipeline] recording=${recordingId} 화자분리 완료 — ` +
+        `audioSec=${Math.round(totalDurationSec)} turns=${diarizeResult.turns.length} ` +
+        `elapsed=${Date.now() - diarizeStartedAt}ms`,
+    )
+
     await updateProgress(transcript.id, 90)
 
     const merged = mergeChunks(chunkResults)

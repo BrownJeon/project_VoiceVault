@@ -71,6 +71,39 @@ body {
 }
 
 /**
+ * 무결정형(indeterminate) 진행 막대 — task-023 라운드 C 사양 §3-6.
+ *
+ * 분석 RUNNING에는 진행률이 없고(서버가 단계를 기록하지 않는다 — 벽시계의 사실상 전부가
+ * LLM 호출 한 단계다) **가짜 백분율을 만들지 않는 것**이 이번 라운드의 원칙이다(§2-4).
+ * 그래서 숫자 없이 "살아 있음"만 전달하는 막대가 필요하다. Tailwind 기본 애니메이션에는
+ * 좌우로 훑는 형태가 없어 여기 한 벌만 둔다(플러그인·의존성 추가 없음).
+ *
+ * 자식 막대는 트랙의 25% 폭이라 `-100% → 400%`가 트랙 왼쪽 밖에서 오른쪽 밖까지의 1회
+ * 왕복이 된다. 트랙 쪽 `overflow-hidden`이 넘치는 부분을 자른다.
+ */
+@keyframes vv-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+.vv-indeterminate {
+  animation: vv-indeterminate 1.6s ease-in-out infinite;
+}
+
+/* 전정 장애·멀미 등으로 모션을 끈 사용자에게는 정지된 막대를 준다(움직임이 정보가 아니라
+   "진행 중"이라는 상태 자체가 정보이므로, 위치만 고정하면 의미가 보존된다). */
+@media (prefers-reduced-motion: reduce) {
+  .vv-indeterminate {
+    animation: none;
+    transform: translateX(150%);
+  }
+}
+
+/**
  * 입력 요소 기본값 — 사용자 요구가 정확히 지목한 대상("모든 입력창 바탕이 흰색").
  * 마크업에도 `bg-surface text-fg`를 전부 붙였지만, 여기 base 레이어에 기본값을 둬서
  * 앞으로 새로 추가되는 입력 요소가 클래스를 빠뜨려도 흰 바탕으로 돌아가지 않게 한다.

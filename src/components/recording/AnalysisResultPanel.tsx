@@ -22,6 +22,12 @@
  */
 import { useEffect, useState } from 'react'
 import { isAnalysisStale } from '@/lib/recordings/staleness'
+import {
+  ANALYSIS_SLOW_NOTICE_MS,
+  ANALYSIS_STALL_MS,
+  elapsedSince,
+  formatElapsed,
+} from '@/lib/recordings/progressStages'
 import ExportButtons from '@/components/analysis/ExportButtons'
 import MindMapPanel from '@/components/analysis/MindMapPanel'
 import ShareDialog from '@/components/analysis/ShareDialog'
@@ -73,6 +79,10 @@ interface AnalysisResultPanelProps {
   /** 현재 `Transcript.contentVersion`. 이 값과 분석의 `transcriptVersion`이 다르면 그 분석은
    *  "수정 전 전사 기준"이다(task-015 IMP-002 §2). 전사가 없으면 null → stale 판정 안 함. */
   transcriptContentVersion?: number | null
+  /** 진행 중 분석의 경과 시간을 재는 **기준 시각**(ms). 상위 화면이 서버 응답의 `now`로
+   *  보정해 내려주고 1초마다 갱신한다(task-023 라운드 C §2-3·§3-2). 생략하면 단말 시계로
+   *  폴백하는데, 그 경우 값이 스스로 갱신되지 않는다(상위 재렌더 때만 다시 계산). */
+  serverNowMs?: number
   /** 분석 상태가 바뀌었을 수 있으니 상세를 재조회하라는 신호. task-022 전까지는 "분석이
    *  끝났을 때"였지만(`onAnalysisSettled`), 이제 라우트가 202로 즉시 돌아오므로 **시작
    *  시점**에도 부른다 — 상위가 재조회해야 `RUNNING` 행이 내려오고, 그때부터 상위의 폴링이
@@ -86,6 +96,7 @@ export default function AnalysisResultPanel({
   analyses,
   mindMaps = [],
   transcriptContentVersion = null,
+  serverNowMs,
   onAnalysisChanged,
 }: AnalysisResultPanelProps) {
   const [templates, setTemplates] = useState<TemplateOption[] | null>(null)
@@ -99,6 +110,8 @@ export default function AnalysisResultPanel({
   const [startedAnalysisId, setStartedAnalysisId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [shareOpen, setShareOpen] = useState(false)
+  /** `serverNowMs` 미지정 시의 경과 기준 폴백(아래 `nowMs` 주석 참고). */
+  const [mountedAtMs] = useState(() => Date.now())
 
   const doneAnalyses = analyses.filter((a) => a.status === 'DONE')
   const mindMapByAnalysisId = new Map(mindMaps.filter((m) => m.analysisId).map((m) => [m.analysisId as string, m.dataJson as MindMapTreeNode]))
@@ -174,6 +187,10 @@ export default function AnalysisResultPanel({
   // 흉내 내면 새로고침·다른 탭에서 시작한 분석이 보이지 않는다(비동기 전환의 핵심 이점 상실).
   const runningAnalyses = analyses.filter((a) => a.status === 'RUNNING')
   const runningTemplateIds = new Set(runningAnalyses.map((a) => a.templateId))
+  // `serverNowMs`가 없을 때의 폴백. 렌더 중 `Date.now()`를 부르면 순수성 규칙 위반이고
+  // (`react-hooks/purity`), 무엇보다 리렌더마다 값이 흔들린다. 마운트 시각으로 고정한다 —
+  // 상위가 기준 시각을 내려주는 실사용 경로에서는 쓰이지 않는 자리다.
+  const nowMs = serverNowMs ?? mountedAtMs
   const startedFailure = startedAnalysisId
     ? analyses.find((a) => a.id === startedAnalysisId && a.status === 'FAILED')
     : undefined
@@ -308,13 +325,59 @@ export default function AnalysisResultPanel({
           </div>
         )}
 
-        {/* R5 — 실측 220초짜리 작업이라 표시가 없으면 "실패인지 진행 중인지" 알 수 없다. */}
-        {runningAnalyses.length > 0 && (
-          <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-fg-muted">
-            분석이 진행 중입니다({runningAnalyses.length}건). 완료되면 이 화면에 자동으로 표시됩니다 —
-            이 창을 닫아도 분석은 계속됩니다.
-          </p>
-        )}
+        {/* R5 — 실측 220초짜리 작업이라 표시가 없으면 "실패인지 진행 중인지" 알 수 없다.
+            task-023 라운드 C §3-6 — 한 줄 요약을 **RUNNING 행마다 카드 1개**로 바꾼다. 진행
+            "율"은 만들지 않는다: 서버가 단계를 기록하지 않아서가 아니라, RUNNING 벽시계의
+            사실상 전부가 LLM 호출 한 단계라 기록할 단계 전이 자체가 없기 때문이다(§3-1).
+            그래서 백분율 대신 **경과 시간(사실) + 무결정형 막대**로 간다 — 가짜 95% 막대는
+            이번 라운드가 없애려는 "80% 침묵"을 분석 경로에 그대로 재생산한다.
+
+            임계 2단은 예산에서 유도된 **결정적** 값이다(progressStages 주석 참고). */}
+        {runningAnalyses.map((a) => {
+          // 경과를 못 재는 행(앵커 누락)은 0으로 본다 — 알 수 없는 상태를 "정체"로 단정하면
+          // 멀쩡히 도는 분석을 중단된 것처럼 알리게 된다.
+          const elapsedMs = elapsedSince(a.createdAt, nowMs) ?? 0
+          const stalled = elapsedMs > ANALYSIS_STALL_MS
+
+          if (stalled) {
+            return (
+              <div key={a.id} className="rounded-md bg-amber-50 px-3 py-2 dark:bg-amber-950">
+                <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+                  {a.template.name} — {formatElapsed(elapsedMs)}
+                </p>
+                {/* "다시 실행하세요"라고 말하지 않는다(§3-4): analyze 라우트의 중복 가드가
+                    RUNNING 행 존재만 보므로, 고아 RUNNING이 있는 템플릿은 재실행이 409로
+                    막힌다. 안내대로 눌러도 409만 만나게 된다. 고아 정리는 별도 라운드다. */}
+                <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
+                  분석이 중단된 것으로 보입니다. 최대 실행 상한(20분)이 지나도 완료되지 않았습니다. 서버가
+                  재시작되면 진행 중이던 분석은 자동으로 복구되지 않습니다. 다른 템플릿으로는 새 분석을
+                  실행할 수 있습니다.
+                </p>
+              </div>
+            )
+          }
+
+          return (
+            <div key={a.id} className="flex flex-col gap-2 rounded-md bg-surface-muted px-3 py-2">
+              <p className="text-xs font-medium text-fg">
+                {a.template.name} 분석 진행 중 — {formatElapsed(elapsedMs)}
+              </p>
+              {/* 무결정형 막대(백분율 없음) — 스타일은 globals.css의 `.vv-indeterminate`. */}
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface">
+                <div className="vv-indeterminate h-full w-1/4 rounded-full bg-accent" />
+              </div>
+              <p className="text-xs text-fg-muted">
+                AI가 전사 내용을 분석하고 있습니다. 35분 녹음 기준 약 3분 40초가 걸렸습니다. 이 화면을 닫아도
+                분석은 계속됩니다.
+              </p>
+              {elapsedMs > ANALYSIS_SLOW_NOTICE_MS && (
+                <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                  예상보다 오래 걸리고 있습니다. 결과 형식 오류로 재시도 중일 수 있습니다(최대 20분).
+                </p>
+              )}
+            </div>
+          )
+        })}
 
         <button
           type="button"
