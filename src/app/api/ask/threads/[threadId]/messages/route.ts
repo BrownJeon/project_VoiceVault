@@ -103,7 +103,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ thr
 
   let answer: string
   try {
-    answer = await chatMessages(messages, { temperature: 0.2, timeoutMs: 60_000 })
+    // 상한은 llmBudget이 프롬프트 길이에서 유도한다(task-021) — 이 경로의 60초 고정값도
+    // 관측 최대(80.8초)보다 짧아서 같은 계열의 헛실패를 낼 수 있는 형태였다.
+    answer = await chatMessages(messages, { temperature: 0.2 })
   } catch (e) {
     console.error(`[api/ask/threads/${threadId}/messages] LLM 응답 생성 실패`, e)
     // 선차감분 환불 — 사용자 메시지는 이미 저장됐지만(위 "사용자의 입력을 잃지 않는다"

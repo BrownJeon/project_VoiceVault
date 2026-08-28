@@ -217,7 +217,7 @@ export default function RecordingDetail({ id }: { id: string }) {
             analyses={data.analyses}
             mindMaps={data.mindMaps}
             transcriptContentVersion={data.transcript.contentVersion}
-            onAnalyzed={() => setReloadKey((k) => k + 1)}
+            onAnalysisSettled={() => setReloadKey((k) => k + 1)}
           />
         </>
       )}

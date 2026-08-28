@@ -2,8 +2,14 @@
 
 /**
  * 템플릿 선택 → 분석 실행 → 결과 표시(task-003 developer 담당 "분석 결과 표시 UI").
- * 마운트 시 1회 `/recommend-template`을 호출해 top-2를 조용히 받아온다(batch 레인,
- * analyst §4 — 실패해도 이 컴포넌트는 추천 없이 그대로 동작한다).
+ * 마운트 시 1회 `/recommend-template`을 호출해 top-2를 받아온다(batch 레인, analyst §4 —
+ * 실패해도 이 컴포넌트는 추천 없이 그대로 동작한다).
+ *
+ * **task-021 R1-b — 추천 실패를 화면에 드러낸다.** 이전에는 추천 호출이 실패해도(라이브에서
+ * 실제로 두 번 발생) 화면이 "추천이 없는 정상 상태"와 구분되지 않아 사용자가 실패 사실조차
+ * 알 수 없었다. 폴백은 유지하되(분석 자체는 계속 가능해야 한다) 실패는 안내 + [다시 시도]로
+ * 드러낸다. 진행 중 표시를 함께 넣는 이유는 상한이 3분대라 아무 표시가 없으면 "실패했는데
+ * 조용한 것"과 "아직 오는 중"이 또다시 구분되지 않기 때문이다.
  */
 import { useEffect, useState } from 'react'
 import { isAnalysisStale } from '@/lib/recordings/staleness'
@@ -38,6 +44,10 @@ interface Recommendation {
   reason: string
 }
 
+/** `loading`은 초기값이자 재시도 중 상태. `timeout`/`error`는 라우트가 `failed`로 알려준
+ *  폴백이거나 HTTP·네트워크 실패다 — 셋 다 화면에 드러나야 한다(R1-b). */
+type RecommendStatus = 'loading' | 'done' | 'timeout' | 'error'
+
 interface AnalysisResultPanelMindMap {
   id: string
   analysisId: string | null
@@ -53,7 +63,10 @@ interface AnalysisResultPanelProps {
   /** 현재 `Transcript.contentVersion`. 이 값과 분석의 `transcriptVersion`이 다르면 그 분석은
    *  "수정 전 전사 기준"이다(task-015 IMP-002 §2). 전사가 없으면 null → stale 판정 안 함. */
   transcriptContentVersion?: number | null
-  onAnalyzed?: () => void
+  /** 분석 실행이 **끝났을 때**(성공·실패 모두) 상세를 재조회하라는 신호. 실패도 포함하는
+   *  이유는 실패한 분석이 `FAILED` 이력 카드로 남고 그 카드에만 상세 사유가 실리기 때문이다
+   *  — 성공에만 알리면 사용자는 "왜 실패했는지"를 새로고침해야만 볼 수 있다(task-021 R1-c). */
+  onAnalysisSettled?: () => void
 }
 
 export default function AnalysisResultPanel({
@@ -61,10 +74,12 @@ export default function AnalysisResultPanel({
   analyses,
   mindMaps = [],
   transcriptContentVersion = null,
-  onAnalyzed,
+  onAnalysisSettled,
 }: AnalysisResultPanelProps) {
   const [templates, setTemplates] = useState<TemplateOption[] | null>(null)
   const [recommendations, setRecommendations] = useState<Recommendation[]>([])
+  const [recommendStatus, setRecommendStatus] = useState<RecommendStatus>('loading')
+  const [recommendAttempt, setRecommendAttempt] = useState(0)
   const [selectedId, setSelectedId] = useState<string>('')
   const [running, setRunning] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -91,23 +106,49 @@ export default function AnalysisResultPanel({
       }
     }
 
-    async function loadRecommendations() {
-      try {
-        const res = await fetch(`/api/recordings/${recordingId}/recommend-template`, { method: 'POST' })
-        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; recommendations?: Recommendation[] }
-        if (cancelled || !res.ok || !data.ok) return
-        setRecommendations(data.recommendations ?? [])
-      } catch {
-        // 실패해도 조용히 폴백(추천 없음) — analyst §4
-      }
-    }
-
     void loadTemplates()
-    void loadRecommendations()
     return () => {
       cancelled = true
     }
   }, [recordingId])
+
+  // 추천은 별도 effect로 분리한다 — [다시 시도]가 템플릿 목록까지 다시 받게 하지 않기 위해서다
+  // (목록은 실패해도 자체 UI가 필요 없는 반면 추천은 재시도 대상이다).
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadRecommendations() {
+      try {
+        const res = await fetch(`/api/recordings/${recordingId}/recommend-template`, { method: 'POST' })
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean
+          recommendations?: Recommendation[]
+          failed?: boolean
+          reason?: string
+        }
+        if (cancelled) return
+        // 라우트는 폴백을 200 + `ok: true`로 돌려주므로(계약 유지) 실패 여부는 `failed`로만
+        // 알 수 있다. HTTP·`ok` 실패 경로도 이전에는 그냥 `return`이라 똑같이 조용했다.
+        if (!res.ok || !data.ok) {
+          setRecommendStatus('error')
+          return
+        }
+        if (data.failed) {
+          setRecommendStatus(data.reason === 'timeout' ? 'timeout' : 'error')
+          return
+        }
+        setRecommendations(data.recommendations ?? [])
+        setRecommendStatus('done')
+      } catch {
+        if (!cancelled) setRecommendStatus('error')
+      }
+    }
+
+    void loadRecommendations()
+    return () => {
+      cancelled = true
+    }
+  }, [recordingId, recommendAttempt])
 
   // 사용자가 아직 직접 고르지 않았으면 추천 1순위를 기본값으로 "파생"한다 — effect로
   // setState를 동기 호출하면 cascading render 경고가 발생하므로(react-hooks/set-state-in-effect),
@@ -134,14 +175,23 @@ export default function AnalysisResultPanel({
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
       if (!res.ok || !data.ok) {
         setError(data.error || '분석에 실패했습니다')
+        // 실패도 이력을 갱신한다 — FAILED 카드에만 상세 사유(errorMessage)가 실리는데,
+        // 이전에는 새로고침 전까지 그 카드가 나타나지 않았다(R1-c).
+        onAnalysisSettled?.()
         return
       }
-      onAnalyzed?.()
+      onAnalysisSettled?.()
     } catch {
+      // 네트워크 계층 실패 — 서버에는 아무 이력도 남지 않았을 수 있어 재조회하지 않는다.
       setError('분석 중 오류가 발생했습니다')
     } finally {
       setRunning(false)
     }
+  }
+
+  function retryRecommendations() {
+    setRecommendStatus('loading')
+    setRecommendAttempt((k) => k + 1)
   }
 
   const recommendedIds = new Set(recommendations.map((r) => r.templateId))
@@ -179,6 +229,27 @@ export default function AnalysisResultPanel({
             ))}
           </select>
         </label>
+
+        {recommendStatus === 'loading' && (
+          <p className="text-xs text-neutral-400">추천 템플릿을 불러오는 중…</p>
+        )}
+
+        {(recommendStatus === 'timeout' || recommendStatus === 'error') && (
+          <div className="flex items-center justify-between gap-2 rounded-md bg-amber-50 px-3 py-2">
+            <p className="text-xs text-amber-800">
+              {recommendStatus === 'timeout'
+                ? '템플릿 추천이 응답 시간 안에 도착하지 않았습니다. 템플릿은 직접 고를 수 있습니다.'
+                : '템플릿 추천을 불러오지 못했습니다. 템플릿은 직접 고를 수 있습니다.'}
+            </p>
+            <button
+              type="button"
+              onClick={retryRecommendations}
+              className="shrink-0 rounded-md border border-amber-300 bg-white px-2 py-1 text-xs font-medium text-amber-800"
+            >
+              다시 시도
+            </button>
+          </div>
+        )}
 
         {recommendations.length > 0 && (
           <ul className="flex flex-col gap-1 text-xs text-neutral-500">

@@ -104,6 +104,20 @@ describe('runJsonAnalysis — §3-2 재시도 흐름(1회 고정)', () => {
     { role: 'user', content: 'user prompt' },
   ]
 
+  // task-021 — 라우트가 `callOpts`에서 `timeoutMs`를 뺀 것이 실제 상한 유도로 이어지려면
+  // 이 함수가 callOpts를 **양쪽 시도 모두** 그대로 넘겨야 한다. 여기서 옵션을 가로채거나
+  // 기본 timeoutMs를 끼워 넣으면 llmBudget이 무력화되므로 그 seam을 고정한다.
+  test('callOpts를 1차·재시도 두 호출 모두에 그대로 전달한다(상한 유도 seam)', async () => {
+    const chatFn = jest.fn().mockResolvedValueOnce(A_PARSEFAIL).mockResolvedValueOnce(A_VALID)
+    const callOpts = { temperature: 0.2 }
+
+    await runJsonAnalysis({ messages: baseMessages, schema: TPL_MEETING.outputSchema, chatFn, callOpts })
+
+    expect(chatFn).toHaveBeenCalledTimes(2)
+    expect(chatFn.mock.calls[0][1]).toBe(callOpts)
+    expect(chatFn.mock.calls[1][1]).toBe(callOpts)
+  })
+
   test('1차 시도가 통과하면 재시도 없이 attempts=1', async () => {
     const chatFn = jest.fn().mockResolvedValueOnce(A_VALID)
     const result = await runJsonAnalysis({ messages: baseMessages, schema: TPL_MEETING.outputSchema, chatFn })

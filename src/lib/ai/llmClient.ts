@@ -15,8 +15,17 @@
  * 안 된다(developer.md 계약).
  */
 
+import { countPromptChars, resolveLlmTimeoutMs } from './llmBudget'
+
 export interface LlmCallOptions {
-  /** 호출 타임아웃(ms). 기본 90000. */
+  /**
+   * 호출 타임아웃(ms) **override**. 생략하면 보낼 프롬프트 길이에서 유도한다
+   * (`llmBudget.resolveLlmTimeoutMs`) — task-021 R1-a.
+   *
+   * 호출부는 원칙적으로 이 값을 넘기지 않는다. 호출부마다 손으로 고른 상수 6개가 서로 다르고
+   * 그중 둘이 라이브에서 실제로 터진 것이 이 라운드의 원인이었다(llmBudget.ts 헤더 참고).
+   * 남겨둔 이유는 테스트가 짧은 상한으로 중단 경로를 검증할 수 있어야 하기 때문이다.
+   */
   timeoutMs?: number
   /** 모델을 요청별로 override. 미지정 시 `AI_API_MODEL`(또는 기본값) 사용. */
   model?: string
@@ -27,6 +36,39 @@ export interface LlmCallOptions {
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant'
   content: string
+}
+
+/**
+ * 우리 쪽 `AbortController` 상한을 넘겨 중단된 호출 — task-021 R1-a "넘었을 때 드러나게".
+ *
+ * 이전에는 `AbortError`(DOMException)가 맨몸으로 나가서 로그에 `AbortError` 다섯 글자만
+ * 남았다. 그래서 **어느 상한이 · 얼마 만에 · 얼마짜리 프롬프트에서** 걸렸는지 사후에 알
+ * 방법이 없었다. `whisper/client.ts:postMultipart`가 REV-018 M-3에서 같은 이유로 이미
+ * 도입한 처리를 그대로 따른다(중단 오류는 숫자를 붙여 감싼다).
+ *
+ * 타입으로 노출하는 이유는 호출부가 "시간 초과"와 그 밖의 실패를 **사용자에게 다르게**
+ * 보여줘야 하기 때문이다(R1-b/R1-c) — 문자열 매칭으로 구분하면 조용히 깨진다.
+ */
+export class LlmTimeoutError extends Error {
+  readonly timeoutMs: number
+  readonly elapsedMs: number
+  readonly promptChars: number
+
+  constructor(timeoutMs: number, elapsedMs: number, promptChars: number, cause?: unknown) {
+    super(
+      `home-m4-api /v1/chat ${timeoutMs}ms 상한 초과로 중단 — elapsed=${elapsedMs}ms promptChars=${promptChars}`,
+      { cause },
+    )
+    this.name = 'LlmTimeoutError'
+    this.timeoutMs = timeoutMs
+    this.elapsedMs = elapsedMs
+    this.promptChars = promptChars
+  }
+
+  /** 사용자에게 보여줄 초 단위 상한(반올림). */
+  get timeoutSec(): number {
+    return Math.round(this.timeoutMs / 1000)
+  }
 }
 
 function readBase(): string {
@@ -64,9 +106,12 @@ export class HomeM4ApiCaller {
   ) {}
 
   async chat(messages: LlmMessage[], opts?: LlmCallOptions): Promise<string> {
-    const timeoutMs = opts?.timeoutMs ?? 90_000
+    const promptChars = countPromptChars(messages)
+    const timeoutMs = opts?.timeoutMs ?? resolveLlmTimeoutMs(promptChars)
+    const model = opts?.model ?? this.defaultModel
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    const startedAt = Date.now()
 
     try {
       const res = await fetch(`${this.base}/v1/chat`, {
@@ -76,7 +121,7 @@ export class HomeM4ApiCaller {
           'X-API-Key': this.apiKey,
         },
         body: JSON.stringify({
-          model: opts?.model ?? this.defaultModel,
+          model,
           messages,
           options: { temperature: opts?.temperature ?? this.defaultTemperature },
         }),
@@ -92,7 +137,23 @@ export class HomeM4ApiCaller {
       const data = (await res.json()) as { message?: { content?: string } }
       const content = data?.message?.content ?? ''
       if (!content) throw new Error('empty content from home-m4-api')
+
+      // 예산 계수(180초 + 2초/1k자)는 실측 6회의 분포에서 정한 값이고 프롬프트 항은 아예
+      // 측정된 적이 없다(llmBudget.ts 헤더). 이 줄이 그 데이터를 만든다 — 다음 라운드가
+      // 추측 대신 이 로그로 계수를 조정한다. LLM 호출은 초 단위 간헐 호출이라 호출당 한 줄의
+      // 비용이 무시할 만하고, 성공까지 기록해야 분포의 몸통(꼬리만이 아니라)이 남는다.
+      console.info(
+        `[llmClient] /v1/chat 완료 — model=${model} promptChars=${promptChars} ` +
+          `elapsed=${Date.now() - startedAt}ms budget=${timeoutMs}ms`,
+      )
       return content
+    } catch (e) {
+      // 우리 상한에 걸린 중단만 감싼다. 그 밖의 실패(HTTP 5xx·네트워크·빈 응답)는 원본
+      // 메시지가 진단의 유일한 근거라 절대 가리지 않는다(task-019 R3와 같은 원칙).
+      if (ctrl.signal.aborted) {
+        throw new LlmTimeoutError(timeoutMs, Date.now() - startedAt, promptChars, e)
+      }
+      throw e
     } finally {
       clearTimeout(timer)
     }

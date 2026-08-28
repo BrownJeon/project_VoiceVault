@@ -79,13 +79,13 @@ describe('AnalysisResultPanel — stale 표시(AC-5/AC-7/AC-11)', () => {
   })
 
   test('AC-5 [다시 분석]을 눌러야 그 분석의 템플릿으로 재분석이 실행된다', async () => {
-    const onAnalyzed = jest.fn()
+    const onAnalysisSettled = jest.fn()
     render(
       <AnalysisResultPanel
         recordingId="rec-1"
         analyses={[analysis({ templateId: 'tpl-meeting' })]}
         transcriptContentVersion={1}
-        onAnalyzed={onAnalyzed}
+        onAnalysisSettled={onAnalysisSettled}
       />,
     )
 
@@ -95,7 +95,7 @@ describe('AnalysisResultPanel — stale 표시(AC-5/AC-7/AC-11)', () => {
     const [url, init] = analyzeCalls()[0] as unknown as [string, RequestInit]
     expect(url).toBe('/api/recordings/rec-1/analyze')
     expect(JSON.parse(init.body as string)).toEqual({ templateId: 'tpl-meeting' })
-    await waitFor(() => expect(onAnalyzed).toHaveBeenCalled())
+    await waitFor(() => expect(onAnalysisSettled).toHaveBeenCalled())
   })
 
   test('FAILED 분석에는 stale 배지를 붙이지 않는다(쓸 수 없는 결과라 알릴 실익이 없다)', async () => {

@@ -139,7 +139,7 @@ export async function formatForEmail(
   chatFn: typeof chatMessages = chatMessages,
 ): Promise<FormattedShareContent> {
   const messages = buildEmailFormatMessages(source)
-  const callOpts = { temperature: 0.3, timeoutMs: 60_000 }
+  const callOpts = { temperature: 0.3 } // 상한은 llmBudget이 프롬프트 길이에서 유도(task-021)
 
   const raw1 = await chatFn(messages, callOpts)
   const attempt1 = evaluateFormatAttempt(raw1)

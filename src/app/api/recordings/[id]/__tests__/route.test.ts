@@ -201,6 +201,51 @@ describe('DELETE /api/recordings/[id]', () => {
     })
   })
 
+  describe('REV-017 L-1 — 경로 계산이 동기 throw해도 연쇄 정리가 계속된다', () => {
+    // `getRecordingDir`은 task-017에서 `assertSafePathSegment`가 들어가며 **인자 평가 시점에
+    // 동기 throw**할 수 있게 됐다. `fs.rm(getRecordingDir(...)).catch(...)` 형태는 그 예외를
+    // 잡지 못한다 — `.catch`는 `fs.rm`이 만든 프라미스에 붙고, 인자 평가는 그 전이다. 그러면
+    // DB 행은 이미 지워진 채 500이 나가고 vault·KB 정리 2건이 통째로 건너뛰어진다.
+    test('동기 throw가 핸들러 밖으로 새지 않고 200으로 끝난다', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      ;(getRecordingDir as jest.Mock).mockImplementation(() => {
+        throw new Error('recordingId: 허용되지 않는 경로 조각')
+      })
+
+      const res = await callDelete()
+      const body = (await res.json()) as { ok: boolean }
+
+      expect(res.status).toBe(200)
+      expect(body.ok).toBe(true)
+      errorSpy.mockRestore()
+    })
+
+    test('그 뒤의 vault 노트·KB 정리가 건너뛰어지지 않는다(삭제 계약 유지)', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      ;(getRecordingDir as jest.Mock).mockImplementation(() => {
+        throw new Error('recordingId: 허용되지 않는 경로 조각')
+      })
+
+      await callDelete()
+
+      expect(removeRecordingNoteFile).toHaveBeenCalledWith('rec-1', 'user-1')
+      expect(deleteRecordingFromKb).toHaveBeenCalledWith('rec-1', SEGMENTS)
+      errorSpy.mockRestore()
+    })
+
+    test('실패 사실은 로그로 남는다(조용히 삼키지 않는다)', async () => {
+      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {})
+      ;(getRecordingDir as jest.Mock).mockImplementation(() => {
+        throw new Error('recordingId: 허용되지 않는 경로 조각')
+      })
+
+      await callDelete()
+
+      expect(errorSpy.mock.calls.map((c) => String(c[0])).join('\n')).toContain('오디오 파일 정리 실패')
+      errorSpy.mockRestore()
+    })
+  })
+
   describe('TRANSCRIBING(처리 중) 정책', () => {
     test('처리 중인 녹음도 삭제를 차단하지 않는다 — 상태로 분기하지 않으므로 status를 조회조차 하지 않는다', async () => {
       const res = await callDelete()

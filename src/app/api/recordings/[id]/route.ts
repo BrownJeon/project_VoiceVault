@@ -111,9 +111,20 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   // `path.dirname(storagePath)`를 쓰지 않는다 — 업로드가 중간에 실패한 레코드는
   // `storagePath`가 빈 문자열로 남아 있어 `dirname('')`이 `'.'`(실행 cwd)로 평가된다.
   // 항상 id로 경로를 재구성해 삭제 대상이 그 녹음의 디렉터리임을 보장한다.
-  await fs.rm(getRecordingDir(userId, id), { recursive: true, force: true }).catch((e) => {
+  //
+  // REV-017 L-1 — `.catch()`가 아니라 try/catch인 이유: `getRecordingDir`은 task-017에서
+  // `assertSafePathSegment` 검증이 들어가면서 **인자 평가 시점에 동기 throw**할 수 있게 됐다.
+  // `fs.rm(getRecordingDir(...)).catch(...)`는 그 동기 throw를 잡지 못한다 — `.catch`는
+  // `fs.rm`이 반환한 프라미스에 붙는 것이고, 인자 평가는 그 프라미스가 생기기 **전**이다.
+  // 그러면 예외가 핸들러 밖으로 나가 500이 되고, DB 행은 이미 지워진 채 **뒤따르는 vault·KB
+  // 정리 2건이 통째로 건너뛰어져** 이 파일이 명시한 연쇄 정리 계약이 깨진다.
+  // (현재는 userId·recordingId 모두 DB 발급 cuid라 도달 불가다. 계약이 깨지는 구조를 남겨둘
+  //  이유가 없어 고친 것이지, 실제 악용 경로가 확인된 것은 아니다.)
+  try {
+    await fs.rm(getRecordingDir(userId, id), { recursive: true, force: true })
+  } catch (e) {
     console.error(`[api/recordings/${id}] 오디오 파일 정리 실패`, e)
-  })
+  }
 
   // fire-and-forget — vault·KB 정리는 응답을 막지 않는다(knowledge-sources DELETE와 동일).
   removeRecordingNoteFile(id, userId).catch((e) => {

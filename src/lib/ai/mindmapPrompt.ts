@@ -86,7 +86,7 @@ export async function generateMindMapTree(
   const result = await runJsonAnalysis({
     messages,
     schema: MINDMAP_SCHEMA,
-    callOpts: { temperature: 0.2, timeoutMs: 90_000 },
+    callOpts: { temperature: 0.2 }, // 상한은 llmBudget이 프롬프트 길이에서 유도(task-021)
     chatFn,
   })
   return capMindMapTree(result.data as MindMapNode)
