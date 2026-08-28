@@ -6,6 +6,7 @@
  * 와 짝을 이룬다). 라우트 파일이 아니므로 `_components/` 아래 둔다.
  */
 import { useEffect, useState } from 'react'
+import { TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export interface FilterFormValue {
   tagIds: string[]
@@ -106,7 +107,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
           {tags.map((t) => (
             <label
               key={t.id}
-              className={`cursor-pointer rounded-full border px-3 py-1 text-xs ${
+              className={`inline-flex min-h-11 max-w-full cursor-pointer items-center rounded-full border px-3 text-xs break-words ${
                 value.tagIds.includes(t.id) ? 'border-accent bg-accent text-accent-fg' : 'border-border text-fg-muted'
               }`}
             >
@@ -116,8 +117,8 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
           ))}
         </div>
         {value.tagIds.length > 0 && (
-          <div className="flex items-center gap-3 text-xs text-fg-muted">
-            <label className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-x-3 text-xs text-fg-muted">
+            <label className="flex min-h-11 cursor-pointer items-center gap-1">
               <input
                 type="radio"
                 checked={value.tagsMode === 'ANY'}
@@ -125,7 +126,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
               />
               ANY(하나라도 포함)
             </label>
-            <label className="flex items-center gap-1">
+            <label className="flex min-h-11 cursor-pointer items-center gap-1">
               <input
                 type="radio"
                 checked={value.tagsMode === 'ALL'}
@@ -140,7 +141,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">노트북 (선택)</span>
         <select
-          className="rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
           value={value.notebookId}
           onChange={(e) => onChange({ ...value, notebookId: e.target.value })}
         >
@@ -156,18 +157,18 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">카테고리 (선택, 예: meeting/lecture/interview/call)</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
           value={value.category}
           onChange={(e) => onChange({ ...value, category: e.target.value })}
         />
       </label>
 
-      <div className="flex gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row">
         <label className="flex flex-1 flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">시작일 (선택)</span>
           <input
             type="date"
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={value.dateFrom}
             onChange={(e) => onChange({ ...value, dateFrom: e.target.value })}
           />
@@ -176,7 +177,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
           <span className="font-medium text-fg-muted">종료일 (선택)</span>
           <input
             type="date"
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={value.dateTo}
             onChange={(e) => onChange({ ...value, dateTo: e.target.value })}
           />
@@ -186,7 +187,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">화자 이름 (선택, 완전일치)</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
           value={value.speakerName}
           onChange={(e) => onChange({ ...value, speakerName: e.target.value })}
         />

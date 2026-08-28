@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import FilterFields, { EMPTY_FILTER_FORM, formValueToFilterJson, type FilterFormValue } from '../_components/FilterFields.client'
 import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export default function NewCollectionPage() {
   const router = useRouter()
@@ -45,7 +46,7 @@ export default function NewCollectionPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex flex-col gap-1">
         <BackLink href="/collections" label="컬렉션 목록" />
         <h1 className="text-xl font-semibold text-fg">새 스마트 컬렉션</h1>
@@ -55,7 +56,7 @@ export default function NewCollectionPage() {
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">이름</span>
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -69,7 +70,7 @@ export default function NewCollectionPage() {
         <button
           type="submit"
           disabled={saving}
-          className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           저장
         </button>

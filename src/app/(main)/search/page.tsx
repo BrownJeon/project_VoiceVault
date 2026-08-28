@@ -6,6 +6,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface SearchResult {
   recordingId: string
@@ -53,12 +54,12 @@ export default function SearchPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <h1 className="text-xl font-semibold text-fg">검색</h1>
 
       <form onSubmit={handleSubmit} className="flex gap-2">
         <input
-          className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border px-3 text-sm`}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="제목·주제·목적·이슈·전사 내용에서 검색"
@@ -66,7 +67,7 @@ export default function SearchPage() {
         <button
           type="submit"
           disabled={loading || !q.trim()}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {loading ? '검색 중…' : '검색'}
         </button>
@@ -84,14 +85,14 @@ export default function SearchPage() {
         <ul className="flex flex-col gap-3">
           {results.map((r) => (
             <li key={r.recordingId} className="rounded-lg border border-border bg-surface p-4">
-              <div className="flex items-center gap-2">
-                <Link href={`/recordings/${r.recordingId}`} className="font-medium text-fg hover:underline">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/recordings/${r.recordingId}`} className="min-h-11 inline-flex items-center font-medium break-words text-fg hover:underline">
                   {r.title}
                 </Link>
                 <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{r.status}</span>
                 {r.notebook && <span className="text-xs text-fg-subtle">{r.notebook.name}</span>}
               </div>
-              {r.snippet && <p className="mt-1 text-sm text-fg-muted">{r.snippet}</p>}
+              {r.snippet && <p className="mt-1 text-sm break-words text-fg-muted">{r.snippet}</p>}
             </li>
           ))}
         </ul>

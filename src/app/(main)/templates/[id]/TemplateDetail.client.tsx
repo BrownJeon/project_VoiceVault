@@ -14,6 +14,8 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import TemplateForm, { type TemplateFormSubmitResult } from '../_components/TemplateForm.client'
+import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface TemplateDetailData {
   id: string
@@ -127,11 +129,9 @@ export default function TemplateDetail({ id }: { id: string }) {
 
   if (deleted) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
         <p className="text-sm text-fg-muted">템플릿이 삭제되었습니다.</p>
-        <Link href="/templates" className="self-start text-sm font-medium text-fg underline">
-          템플릿 목록으로
-        </Link>
+        <BackLink href="/templates" label="템플릿 목록" />
       </main>
     )
   }
@@ -144,12 +144,12 @@ export default function TemplateDetail({ id }: { id: string }) {
       : null
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <div className="flex items-center justify-between gap-3">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
+      {/* task-023 B-5 — 우측 끝의 작은 "목록으로" 텍스트 링크(터치 대상 미달)를 등록 화면과
+          같은 `BackLink`로 통일한다. 상세마다 복귀 수단의 모양이 다르면 찾는 데 시간이 든다. */}
+      <div className="flex flex-col gap-1">
+        <BackLink href="/templates" label="템플릿 목록" />
         <h1 className="text-xl font-semibold text-fg">템플릿</h1>
-        <Link href="/templates" className="text-sm text-fg-subtle hover:underline">
-          목록으로
-        </Link>
       </div>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
@@ -182,7 +182,7 @@ export default function TemplateDetail({ id }: { id: string }) {
               <>
                 <Link
                   href={`/templates/new?from=${template.id}`}
-                  className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted"
+                  className={`${TOUCH_TARGET} rounded-md border border-border px-4 text-sm font-medium text-fg-muted`}
                 >
                   복사해서 새 템플릿 만들기
                 </Link>
@@ -191,7 +191,7 @@ export default function TemplateDetail({ id }: { id: string }) {
                   onClick={remove}
                   disabled={deleting || deleteBlockedReason !== null}
                   title={deleteBlockedReason ?? undefined}
-                  className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
+                  className={`${TOUCH_TARGET} rounded-md border border-red-300 dark:border-red-700 px-4 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50`}
                 >
                   템플릿 삭제
                 </button>

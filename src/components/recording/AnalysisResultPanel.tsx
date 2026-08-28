@@ -26,6 +26,7 @@ import ExportButtons from '@/components/analysis/ExportButtons'
 import MindMapPanel from '@/components/analysis/MindMapPanel'
 import ShareDialog from '@/components/analysis/ShareDialog'
 import MindMapTreeView, { type MindMapTreeNode } from '@/components/analysis/MindMapTreeView'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface TemplateOption {
   id: string
@@ -228,13 +229,13 @@ export default function AnalysisResultPanel({
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-fg">템플릿 분석</h2>
         {doneAnalyses.length > 0 && (
           <button
             type="button"
             onClick={() => setShareOpen(true)}
-            className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-muted"
+            className={`${TOUCH_TARGET} shrink-0 rounded-md border border-border bg-surface px-3 text-xs font-medium text-fg-muted hover:bg-surface-muted`}
           >
             공유
           </button>
@@ -245,7 +246,7 @@ export default function AnalysisResultPanel({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">템플릿 선택</span>
           <select
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={effectiveSelectedId}
             onChange={(e) => setSelectedId(e.target.value)}
           >
@@ -265,7 +266,7 @@ export default function AnalysisResultPanel({
         )}
 
         {(recommendStatus === 'timeout' || recommendStatus === 'error') && (
-          <div className="flex items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
             <p className="text-xs text-amber-800 dark:text-amber-200">
               {recommendStatus === 'timeout'
                 ? '템플릿 추천이 응답 시간 안에 도착하지 않았습니다. 템플릿은 직접 고를 수 있습니다.'
@@ -274,7 +275,7 @@ export default function AnalysisResultPanel({
             <button
               type="button"
               onClick={retryRecommendations}
-              className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-200"
+              className={`${TOUCH_TARGET} shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-3 text-xs font-medium text-amber-800 dark:text-amber-200`}
             >
               다시 시도
             </button>
@@ -301,7 +302,7 @@ export default function AnalysisResultPanel({
         {startedFailure && (
           <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-3 py-2">
             <p className="text-xs font-medium text-red-700 dark:text-red-300">분석이 실패했습니다</p>
-            <pre className="mt-1 whitespace-pre-wrap text-xs text-red-700 dark:text-red-300">
+            <pre className="mt-1 break-words whitespace-pre-wrap text-xs text-red-700 dark:text-red-300">
               {startedFailure.errorMessage ?? '실패 사유가 기록되지 않았습니다'}
             </pre>
           </div>
@@ -319,7 +320,7 @@ export default function AnalysisResultPanel({
           type="button"
           disabled={submitting || !effectiveSelectedId || runningTemplateIds.has(effectiveSelectedId)}
           onClick={() => void runAnalysis()}
-          className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {runningTemplateIds.has(effectiveSelectedId) ? '분석 중…' : submitting ? '요청 중…' : '분석 실행'}
         </button>
@@ -334,7 +335,7 @@ export default function AnalysisResultPanel({
             const stale = a.status === 'DONE' && isAnalysisStale({ transcriptVersion: a.transcriptVersion ?? null }, transcriptContentVersion)
             return (
             <details key={a.id} className="rounded-md border border-border p-3" open={a === analyses[0]}>
-              <summary className="cursor-pointer text-sm font-medium text-fg">
+              <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-y-1 text-sm font-medium break-words text-fg">
                 {a.template.name}
                 <span
                   className={`ml-2 rounded-full px-2 py-0.5 text-xs ${
@@ -352,7 +353,7 @@ export default function AnalysisResultPanel({
                 )}
               </summary>
               {stale && (
-                <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
                   <p className="text-xs text-amber-800 dark:text-amber-200">
                     이 분석 이후 전사가 수정됐습니다. 결과를 최신 전사에 맞추려면 다시 분석하세요.
                   </p>
@@ -362,7 +363,7 @@ export default function AnalysisResultPanel({
                     type="button"
                     disabled={submitting || runningTemplateIds.has(a.templateId)}
                     onClick={() => void runAnalysis(a.templateId)}
-                    className="shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 disabled:opacity-50"
+                    className={`${TOUCH_TARGET} shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-3 text-xs font-medium text-amber-800 dark:text-amber-200 disabled:opacity-50`}
                   >
                     {runningTemplateIds.has(a.templateId) ? '분석 중…' : submitting ? '요청 중…' : '다시 분석'}
                   </button>
@@ -370,7 +371,7 @@ export default function AnalysisResultPanel({
               )}
               {a.status === 'DONE' && a.resultJson != null && (
                 <>
-                  <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
+                  <pre className="mt-2 max-h-96 overflow-auto break-words whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
                     {JSON.stringify(a.resultJson, null, 2)}
                   </pre>
                   <div className="mt-2 flex flex-col gap-2">
@@ -387,7 +388,7 @@ export default function AnalysisResultPanel({
                 </>
               )}
               {a.status === 'FAILED' && a.errorMessage && (
-                <pre className="mt-2 whitespace-pre-wrap rounded-md bg-red-50 dark:bg-red-950 p-3 text-xs text-red-700 dark:text-red-300">{a.errorMessage}</pre>
+                <pre className="mt-2 break-words whitespace-pre-wrap rounded-md bg-red-50 dark:bg-red-950 p-3 text-xs text-red-700 dark:text-red-300">{a.errorMessage}</pre>
               )}
             </details>
             )

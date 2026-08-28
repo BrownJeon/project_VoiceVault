@@ -6,6 +6,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { STRETCHED_LINK } from '@/components/nav/stretchedLink'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface CollectionListItem {
   id: string
@@ -40,10 +41,10 @@ export default function CollectionsPage() {
   }, [])
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-fg">스마트 컬렉션</h1>
-        <Link href="/collections/new" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg">
+        <Link href="/collections/new" className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg`}>
           새 컬렉션
         </Link>
       </div>
@@ -56,7 +57,7 @@ export default function CollectionsPage() {
         <ul className="flex flex-col gap-3">
           {collections.map((c) => (
             <li key={c.id} className="relative rounded-lg border border-border bg-surface p-4">
-              <Link href={`/collections/${c.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
+              <Link href={`/collections/${c.id}`} className={`font-medium break-words text-fg hover:underline ${STRETCHED_LINK}`}>
                 {c.name}
               </Link>
             </li>

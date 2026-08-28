@@ -2,6 +2,8 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface NotebookRecording {
   id: string
@@ -91,15 +93,19 @@ export default function NotebookDetail({ id }: { id: string }) {
 
   if (deleted) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
         <p className="text-sm text-fg-muted">노트북이 삭제되었습니다.</p>
+        <BackLink href="/notebooks" label="노트북 목록" />
       </main>
     )
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-fg">노트북</h1>
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
+      <div className="flex flex-col gap-1">
+        <BackLink href="/notebooks" label="노트북 목록" />
+        <h1 className="text-xl font-semibold text-fg">노트북</h1>
+      </div>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {!notebook && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
@@ -110,17 +116,17 @@ export default function NotebookDetail({ id }: { id: string }) {
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-fg-muted">이름</span>
               <input
-                className="rounded-md border border-border px-3 py-2 text-sm"
+                className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
             </label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={saving || name.trim() === notebook.name}
                 onClick={rename}
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+                className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
               >
                 이름 저장
               </button>
@@ -128,7 +134,7 @@ export default function NotebookDetail({ id }: { id: string }) {
                 type="button"
                 disabled={saving}
                 onClick={remove}
-                className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
+                className={`${TOUCH_TARGET} rounded-md border border-red-300 dark:border-red-700 px-4 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50`}
               >
                 노트북 삭제
               </button>
@@ -141,7 +147,7 @@ export default function NotebookDetail({ id }: { id: string }) {
             <ul className="flex flex-col gap-2">
               {notebook.recordings.map((r) => (
                 <li key={r.id} className="rounded-lg border border-border bg-surface p-3">
-                  <Link href={`/recordings/${r.id}`} className="font-medium text-fg hover:underline">
+                  <Link href={`/recordings/${r.id}`} className={`${TOUCH_TARGET} font-medium break-words text-fg hover:underline`}>
                     {r.title}
                   </Link>
                   <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{r.status}</span>

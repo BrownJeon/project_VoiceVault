@@ -7,6 +7,7 @@
  * 서버(route.ts)에서 일괄 적용한다.
  */
 import { useState } from 'react'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export interface ContextFormSpeaker {
   id: string
@@ -84,7 +85,7 @@ export default function ContextForm({
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">주제</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
           placeholder="예: 2분기 마케팅 전략 회의"
@@ -94,7 +95,7 @@ export default function ContextForm({
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">목적</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
           value={purpose}
           onChange={(e) => setPurpose(e.target.value)}
           placeholder="예: 캠페인 우선순위 결정"
@@ -115,10 +116,10 @@ export default function ContextForm({
         <div className="flex flex-col gap-2">
           <span className="text-sm font-medium text-fg-muted">화자 표시명</span>
           {speakers.map((s) => (
-            <div key={s.id} className="flex items-center gap-2">
-              <span className="w-24 shrink-0 text-xs text-fg-subtle">{s.label}</span>
+            <div key={s.id} className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+              <span className="text-xs text-fg-subtle sm:w-24 sm:shrink-0">{s.label}</span>
               <input
-                className="flex-1 rounded-md border border-border px-3 py-1.5 text-sm"
+                className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border px-3 text-sm`}
                 value={names[s.id] ?? ''}
                 onChange={(e) => setNames((prev) => ({ ...prev, [s.id]: e.target.value }))}
                 placeholder="예: 김대표"
@@ -131,12 +132,12 @@ export default function ContextForm({
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {saved && <p className="text-sm text-green-600 dark:text-green-400">저장되었습니다.</p>}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           disabled={saving}
           onClick={() => submit(false)}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           저장
         </button>
@@ -144,7 +145,7 @@ export default function ContextForm({
           type="button"
           disabled={saving}
           onClick={() => submit(true)}
-          className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted disabled:opacity-50"
+          className={`${TOUCH_TARGET} rounded-md border border-border px-4 text-sm font-medium text-fg-muted disabled:opacity-50`}
         >
           건너뛰기
         </button>

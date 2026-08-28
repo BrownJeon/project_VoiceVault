@@ -263,8 +263,11 @@ describe('KnowledgeDetail', () => {
     expect(confirmSpy).toHaveBeenCalledWith(DELETE_CONFIRM)
     expect(fetchMock).toHaveBeenCalledWith('/api/knowledge-sources/k1', { method: 'DELETE' })
     // 삭제 후에는 편집 폼이 사라지고 목록 복귀 링크만 남는다.
+    // (task-023 B-5 — 이 화면 전용 "지식 목록으로" 링크를 공용 `BackLink`로 교체했다.
+    //  검증 의도는 그대로고 링크의 접근성 이름만 `지식 목록`으로 바뀐다 — `BackLink`의
+    //  화살표 `←`는 `aria-hidden`이라 이름에 포함되지 않는다.)
     expect(screen.queryByRole('button', { name: '변경 저장' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '지식 목록으로' })).toHaveAttribute('href', '/knowledge')
+    expect(screen.getByRole('link', { name: '지식 목록' })).toHaveAttribute('href', '/knowledge')
   })
 
   test('확인 다이얼로그를 취소하면 DELETE를 보내지 않는다', async () => {

@@ -7,6 +7,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import SourceTypeBadge from '@/components/knowledge/SourceTypeBadge'
 import { RAISED, STRETCHED_LINK } from '@/components/nav/stretchedLink'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface TagItem {
   id: string
@@ -55,10 +56,10 @@ export default function KnowledgePage() {
   }, [])
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-fg">지식</h1>
-        <Link href="/knowledge/new" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg">
+        <Link href="/knowledge/new" className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg`}>
           새 지식 추가
         </Link>
       </div>
@@ -72,7 +73,7 @@ export default function KnowledgePage() {
           {items.map((item) => (
             <li key={item.id} className="relative rounded-lg border border-border bg-surface p-4">
               <div className="flex items-start justify-between gap-3">
-                <Link href={`/knowledge/${item.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
+                <Link href={`/knowledge/${item.id}`} className={`min-w-0 font-medium break-words text-fg hover:underline ${STRETCHED_LINK}`}>
                   {item.title}
                 </Link>
                 {/* URL 소스일 때 배지 안에 외부 링크(<a>)가 들어 있다 — 오버레이 위로 올려야 눌린다. */}

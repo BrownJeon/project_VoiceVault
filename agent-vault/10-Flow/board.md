@@ -18,6 +18,13 @@ tags:
   ②가드가 `createdAt < now − ANALYSIS_STALL_MS`인 RUNNING을 차단 근거에서 제외 중 하나가 반드시 포함돼야 함
   (분석 상한이 결정적 20분이라 이중과금 위험 없음) → [[task-023-roundC-progress-spec]] §3-4
 
+- **전사 편집 중 키 입력 1회마다 전 세그먼트 리렌더** — `TranscriptEditor`의 `draftText`가 부모 상태라
+  524세그먼트에서 키 입력당 React 재조정이 전부 돈다. **실측(jsdom): n=524 중앙값 17.4ms·최대 57.3ms
+  vs n=20 0.8ms — 22배.** 해법은 세그먼트 행을 `React.memo`로 분리(신규 의존성 0). task-023 라운드 B
+  Developer가 B-7 측정 중 발견해 에스컬레이션했고, **컴포넌트 구조 변경이라 그 라운드에서 의도적으로
+  제외**(표현 계층 감사에 섞으면 리뷰 표면이 흐려짐). 실기기 체감 확인 후 착수 판단
+  → [[task-023-mobile-ux-round]]
+
 - 세그먼트 동시 수정 시 fullText lost update 가능성(미검증 관찰, 선행 결함) — 재현 확인 후 판단
 - whisper `max_memory_restart: 8G`의 60분 녹음 적정성 재확인
 - 분석 경로 구조 전환 검토(≈520초 대 nginx 600초, 여유 80초 — 값 조정의 천장)
@@ -27,10 +34,17 @@ tags:
 
 ## Doing
 
+- **task-023 라운드 B(항목 2 모바일 전면 대응)** — Developer 구현 중
+- **task-023 라운드 C(항목 6·7 진행률)** — Analyst 사양 확정([[task-023-roundC-progress-spec]]), Developer 착수 대기
 
 ## Review
 
 ## Done
+
+- **task-023 라운드 A(항목 3 가독성·4 카드전체클릭·5 복귀버튼·8 상세배치)** — 시맨틱 색 토큰 9종으로
+  전 화면 전환(36파일), stretched-link, BackLink, 상세 재배치. Developer→Reviewer(조건부→완전PASS)
+  →QA(FAIL 기각→PASS). 배포 `db4d30c`, 라이브 CSS에서 토큰 라이트/다크 양쪽 값 실측 확인
+  → [[task-023-mobile-ux-round]]
 
 - 템플릿 분석 비동기 전환(fire-and-forget+폴링) — 220.9초→응답 1.7초, 중복 409 → [[task-022-async-analysis]]
 - LLM 예산 실측 반영 + llmClient node:http 전환(undici 300초 5번째 인스턴스) → [[task-021-llm-timeout-and-silent-failure]]

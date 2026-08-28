@@ -28,6 +28,8 @@ import TranscriptEditor, { type EditableTranscriptSegment } from '@/components/r
 import ContextForm from '@/components/recording/ContextForm'
 import AnalysisResultPanel, { type AnalysisResultItem } from '@/components/recording/AnalysisResultPanel'
 import TagPanel from '@/components/recording/TagPanel'
+import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 const POLL_MS = 3000
 
@@ -139,7 +141,8 @@ export default function RecordingDetail({ id }: { id: string }) {
 
   if (error) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+        <BackLink href="/recordings" label="녹음 목록" />
         <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
       </main>
     )
@@ -147,7 +150,8 @@ export default function RecordingDetail({ id }: { id: string }) {
 
   if (!data) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+        <BackLink href="/recordings" label="녹음 목록" />
         <p className="text-sm text-fg-subtle">불러오는 중…</p>
       </main>
     )
@@ -158,17 +162,21 @@ export default function RecordingDetail({ id }: { id: string }) {
   const isTranscribed = data.status !== 'UPLOADED' && data.status !== 'TRANSCRIBING' && data.status !== 'FAILED'
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
+      {/* task-023 B-5 — 라운드 A에서 등록 화면만 처리하고 미룬 잔여분. 상세에서 목록으로
+          돌아갈 수단이 없어 모바일에서는 상단 네비게이션까지 스크롤을 올려야 했다. */}
+      <BackLink href="/recordings" label="녹음 목록" />
+
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-fg">{data.title}</h1>
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold break-words text-fg">{data.title}</h1>
           <p className="text-sm text-fg-subtle">{STATUS_LABEL[data.status] ?? data.status}</p>
         </div>
         <button
           type="button"
           disabled={deleting}
           onClick={() => void remove()}
-          className="shrink-0 rounded-md border border-red-200 dark:border-red-800 px-3 py-1.5 text-sm text-red-600 dark:text-red-400 disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md border border-red-200 dark:border-red-800 px-3 text-sm text-red-600 dark:text-red-400 disabled:opacity-50`}
         >
           {deleting ? '삭제 중…' : '삭제'}
         </button>

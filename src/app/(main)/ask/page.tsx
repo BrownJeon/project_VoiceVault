@@ -16,6 +16,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface ThreadListItem {
   id: string
@@ -97,8 +98,10 @@ export default function AskPage() {
   }
 
   if (forbidden) {
+    // task-023 B-5 정책 예외(의도) — `admin/keys`의 403 화면과 같은 이유로 `BackLink`가 없다.
+    // 최상위 화면이라 돌아갈 목록이 없고, 복귀 수단은 sticky 상단 바다.
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
         <h1 className="text-xl font-semibold text-fg">Ask</h1>
         <p className="text-sm text-fg-subtle">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
       </main>
@@ -106,14 +109,14 @@ export default function AskPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-fg">Ask</h1>
         <button
           type="button"
           onClick={handleCreate}
           disabled={creating}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {creating ? '만드는 중…' : '새 대화'}
         </button>
@@ -132,8 +135,10 @@ export default function AskPage() {
             >
               {/* 삭제 버튼은 Link 밖에 둔다 — anchor 안에 button을 중첩하면 유효하지 않은 마크업이고
                   클릭이 링크 이동과 경합한다. */}
-              <Link href={`/ask/${t.id}`} className="min-w-0 flex-1">
-                <p className="font-medium text-fg">{t.title || '(제목 없음)'}</p>
+              {/* 제목·미리보기·시각이 쌓여 실제 높이는 이미 44px를 넘지만, 터치 대상 정책이
+                  내용에 의존하지 않고 정적으로 검증되도록 최소 높이를 명시한다(시각적 변화 없음). */}
+              <Link href={`/ask/${t.id}`} className="block min-h-11 min-w-0 flex-1">
+                <p className="font-medium break-words text-fg">{t.title || '(제목 없음)'}</p>
                 {t.lastMessage && <p className="mt-1 line-clamp-2 text-sm text-fg-muted">{t.lastMessage.content}</p>}
                 <p className="mt-2 text-xs text-fg-subtle">{new Date(t.updatedAt).toLocaleString('ko-KR')}</p>
               </Link>
@@ -142,7 +147,7 @@ export default function AskPage() {
                 onClick={() => handleDelete(t.id)}
                 disabled={deletingId === t.id}
                 aria-label={`${t.title || '제목 없음'} 대화 삭제`}
-                className="shrink-0 rounded-md border border-border px-2.5 py-1 text-xs text-fg-muted transition hover:border-red-300 dark:hover:border-red-700 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
+                className={`${TOUCH_TARGET} shrink-0 rounded-md border border-border px-3 text-xs text-fg-muted transition hover:border-red-300 dark:hover:border-red-700 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50`}
               >
                 {deletingId === t.id ? '삭제 중…' : '삭제'}
               </button>

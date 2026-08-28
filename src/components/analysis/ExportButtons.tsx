@@ -5,20 +5,17 @@
  * 화면 이탈 없이 다운로드만 수행한다 — 별도 fetch+blob 처리가 필요 없다). 상태가 없는
  * 프레젠테이션 컴포넌트라 `'use client'`가 필요 없다.
  */
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
+
 export default function ExportButtons({ recordingId, analysisId }: { recordingId: string; analysisId: string }) {
   const base = `/api/recordings/${recordingId}/export?analysisId=${encodeURIComponent(analysisId)}`
+  const linkClass = `${TOUCH_TARGET} rounded-md border border-border bg-surface px-3 text-xs font-medium text-fg-muted hover:bg-surface-muted`
   return (
-    <div className="flex items-center gap-2">
-      <a
-        href={`${base}&format=markdown`}
-        className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-muted"
-      >
+    <div className="flex flex-wrap items-center gap-2">
+      <a href={`${base}&format=markdown`} className={linkClass}>
         Markdown 내보내기
       </a>
-      <a
-        href={`${base}&format=json`}
-        className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted hover:bg-surface-muted"
-      >
+      <a href={`${base}&format=json`} className={linkClass}>
         JSON 내보내기
       </a>
     </div>

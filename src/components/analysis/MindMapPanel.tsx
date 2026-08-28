@@ -6,6 +6,7 @@
  */
 import { useState } from 'react'
 import MindMapTreeView, { type MindMapTreeNode } from '@/components/analysis/MindMapTreeView'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface MindMapPanelProps {
   recordingId: string
@@ -51,7 +52,7 @@ export default function MindMapPanel({ recordingId, analysisId, initialTree, sta
 
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-xs font-semibold text-fg-muted">
           마인드맵
           {stale && tree && (
@@ -64,7 +65,7 @@ export default function MindMapPanel({ recordingId, analysisId, initialTree, sta
           type="button"
           disabled={generating}
           onClick={() => void generate()}
-          className="rounded-md border border-border bg-surface px-2 py-1 text-xs font-medium text-fg-muted disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md border border-border bg-surface px-3 text-xs font-medium text-fg-muted disabled:opacity-50`}
         >
           {generating ? '생성 중…' : tree ? '다시 생성' : '마인드맵 생성'}
         </button>

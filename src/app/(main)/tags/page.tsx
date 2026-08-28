@@ -22,6 +22,7 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { buildTagDeleteConfirmMessage } from './_lib/deleteConfirm'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface TagListItem {
   id: string
@@ -161,7 +162,7 @@ export default function TagsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div>
         <h1 className="text-xl font-semibold text-fg">태그</h1>
         <p className="mt-1 text-sm text-fg-subtle">
@@ -174,7 +175,7 @@ export default function TagsPage() {
         <label className="flex flex-1 flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">새 태그 이름</span>
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="예: 회의록"
@@ -183,7 +184,7 @@ export default function TagsPage() {
         <button
           type="submit"
           disabled={creating}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {creating ? '만드는 중…' : '만들기'}
         </button>
@@ -204,7 +205,7 @@ export default function TagsPage() {
             return (
               <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-border bg-surface p-4">
                 <input
-                  className="rounded-md border border-border px-3 py-2 text-sm"
+                  className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
                   value={draft}
                   aria-label={`${t.name} 태그 이름`}
                   onChange={(e) => setDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))}
@@ -218,7 +219,7 @@ export default function TagsPage() {
                       type="button"
                       disabled={busy || !draft.trim() || draft.trim() === t.name}
                       onClick={() => void rename(t)}
-                      className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-accent-fg disabled:opacity-50"
+                      className={`${TOUCH_TARGET} rounded-md bg-accent px-3 text-sm font-medium text-accent-fg disabled:opacity-50`}
                     >
                       이름 저장
                     </button>
@@ -227,7 +228,7 @@ export default function TagsPage() {
                       disabled={busy}
                       onClick={() => void remove(t)}
                       aria-label={`${t.name} 태그 삭제`}
-                      className="rounded-md border border-red-300 dark:border-red-700 px-3 py-1.5 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
+                      className={`${TOUCH_TARGET} rounded-md border border-red-300 dark:border-red-700 px-3 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50`}
                     >
                       삭제
                     </button>

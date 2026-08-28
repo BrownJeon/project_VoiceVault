@@ -19,6 +19,7 @@
  */
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { TOUCH_TARGET, TOUCH_TARGET_ICON, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export interface TagPanelTag {
   id: string
@@ -214,7 +215,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
           type="button"
           disabled={suggesting || busy}
           onClick={() => void loadSuggestions()}
-          className="shrink-0 rounded-md border border-border px-3 py-1.5 text-xs font-medium text-fg-muted disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md border border-border px-3 text-xs font-medium text-fg-muted disabled:opacity-50`}
         >
           {suggesting ? '추천 받는 중…' : '태그 추천 받기'}
         </button>
@@ -228,14 +229,14 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
       {tags && tags.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {tags.map((t) => (
-            <li key={t.id} className="flex items-center gap-1 rounded-full border border-border px-3 py-1 text-xs text-fg-muted">
-              <span>{t.name}</span>
+            <li key={t.id} className="flex min-h-11 max-w-full items-center gap-1 rounded-full border border-border py-1 pl-3 text-xs text-fg-muted">
+              <span className="min-w-0 break-words">{t.name}</span>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void detach(t.id)}
                 aria-label={`${t.name} 태그 해제`}
-                className="text-fg-subtle hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50"
+                className={`${TOUCH_TARGET_ICON} shrink-0 rounded-full text-fg-subtle hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50`}
               >
                 ×
               </button>
@@ -247,7 +248,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
       <form onSubmit={handleAdd} className="flex flex-col gap-2 sm:flex-row">
         <label className="flex flex-1 flex-col gap-1 text-sm">
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} w-full rounded-md border border-border px-3 text-sm`}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             list="tag-panel-existing"
@@ -263,7 +264,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
         <button
           type="submit"
           disabled={busy || !input.trim()}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           부착
         </button>
@@ -288,7 +289,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
                   return (
                     <li key={key}>
                       <label
-                        className={`flex cursor-pointer items-center gap-1 rounded-full border px-3 py-1 text-xs ${
+                        className={`flex min-h-11 max-w-full cursor-pointer flex-wrap items-center gap-1 rounded-full border px-3 py-1 text-xs break-words ${
                           checked ? 'border-accent bg-accent text-accent-fg' : 'border-border text-fg-muted'
                         }`}
                       >
@@ -306,12 +307,12 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
                   )
                 })}
               </ul>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() => void applySuggestions()}
-                  className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+                  className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
                 >
                   선택한 태그 부착
                 </button>
@@ -321,7 +322,7 @@ export default function TagPanel({ recordingId }: { recordingId: string }) {
                     setSuggestions(null)
                     setSelected([])
                   }}
-                  className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted"
+                  className={`${TOUCH_TARGET} rounded-md border border-border px-4 text-sm font-medium text-fg-muted`}
                 >
                   닫기
                 </button>

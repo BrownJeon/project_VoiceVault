@@ -6,6 +6,7 @@
  * 포맷팅에 쓸지는 사용자가 드롭다운으로 고른다.
  */
 import { useEffect, useState } from 'react'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export interface ShareDialogAnalysisOption {
   id: string
@@ -188,12 +189,16 @@ export default function ShareDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4" onClick={onClose}>
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-lg bg-surface p-5"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col gap-4 overflow-y-auto rounded-lg bg-surface p-4 sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-fg">공유</h2>
-          <button type="button" onClick={onClose} className="text-sm text-fg-subtle hover:text-fg-muted">
+          <button
+            type="button"
+            onClick={onClose}
+            className={`${TOUCH_TARGET} -mr-2 rounded-md px-2 text-sm text-fg-subtle hover:text-fg-muted`}
+          >
             닫기
           </button>
         </div>
@@ -202,7 +207,7 @@ export default function ShareDialog({
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-fg-muted">공유할 분석 결과</span>
             <select
-              className="rounded-md border border-border px-3 py-2 text-sm"
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
               value={analysisId}
               onChange={(e) => {
                 setAnalysisId(e.target.value)
@@ -239,7 +244,7 @@ export default function ShareDialog({
             type="button"
             disabled={!analysisId || previewing}
             onClick={() => void runPreview()}
-            className="self-start rounded-md border border-border bg-surface px-3 py-1.5 text-xs font-medium text-fg-muted disabled:opacity-50"
+            className={`${TOUCH_TARGET} self-start rounded-md border border-border bg-surface px-3 text-xs font-medium text-fg-muted disabled:opacity-50`}
           >
             {previewing ? '미리보기 생성 중…' : 'AI 포맷 미리보기'}
           </button>
@@ -268,14 +273,14 @@ export default function ShareDialog({
               value={recipient}
               onChange={(e) => setRecipient(e.target.value)}
               placeholder="recipient@example.com"
-              className="rounded-md border border-border px-3 py-2 text-sm"
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             />
           </label>
 
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-fg-muted">만료일</span>
             <select
-              className="rounded-md border border-border px-3 py-2 text-sm"
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
               value={expiresInDays}
               onChange={(e) => setExpiresInDays(e.target.value as typeof expiresInDays)}
             >
@@ -294,7 +299,7 @@ export default function ShareDialog({
             type="button"
             disabled={sending || !analysisId || !recipient.trim()}
             onClick={() => void runSend()}
-            className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+            className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
           >
             {sending ? '발송 중…' : '이메일로 발송'}
           </button>
@@ -319,7 +324,7 @@ export default function ShareDialog({
                   <button
                     type="button"
                     onClick={() => void revoke(l.id)}
-                    className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-fg-muted hover:bg-surface-muted"
+                    className={`${TOUCH_TARGET} shrink-0 rounded-md border border-border px-3 text-xs text-fg-muted hover:bg-surface-muted`}
                   >
                     폐기
                   </button>

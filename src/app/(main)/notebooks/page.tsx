@@ -15,6 +15,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { STRETCHED_LINK } from '@/components/nav/stretchedLink'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface NotebookListItem {
   id: string
@@ -94,13 +95,13 @@ export default function NotebooksPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-fg">노트북</h1>
         <button
           type="button"
           onClick={() => setShowCreate((v) => !v)}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg`}
         >
           새 노트북
         </button>
@@ -114,7 +115,7 @@ export default function NotebooksPage() {
           <label className="flex flex-1 flex-col gap-1 text-sm">
             <span className="font-medium text-fg-muted">노트북 이름</span>
             <input
-              className="rounded-md border border-border px-3 py-2 text-sm"
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="예: 회의록"
@@ -126,14 +127,14 @@ export default function NotebooksPage() {
             <button
               type="submit"
               disabled={creating}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+              className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
             >
               {creating ? '만드는 중…' : '만들기'}
             </button>
             <button
               type="button"
               onClick={() => setShowCreate(false)}
-              className="rounded-md border border-border px-4 py-2 text-sm font-medium text-fg-muted"
+              className={`${TOUCH_TARGET} rounded-md border border-border px-4 text-sm font-medium text-fg-muted`}
             >
               취소
             </button>
@@ -154,7 +155,7 @@ export default function NotebooksPage() {
         <ul className="flex flex-col gap-3">
           {notebooks.map((n) => (
             <li key={n.id} className="relative rounded-lg border border-border bg-surface p-4">
-              <Link href={`/notebooks/${n.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
+              <Link href={`/notebooks/${n.id}`} className={`font-medium break-words text-fg hover:underline ${STRETCHED_LINK}`}>
                 {n.name}
               </Link>
               <div className="mt-1 text-xs text-fg-subtle">

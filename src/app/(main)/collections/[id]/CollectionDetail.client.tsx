@@ -3,6 +3,8 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import FilterFields, { filterJsonToFormValue, formValueToFilterJson, type FilterFormValue } from '../_components/FilterFields.client'
+import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface CollectionData {
   id: string
@@ -125,17 +127,19 @@ export default function CollectionDetail({ id }: { id: string }) {
 
   if (deleted) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-        <p className="text-sm text-fg-muted">
-          컬렉션이 삭제되었습니다. <Link href="/collections" className="underline">목록으로</Link>
-        </p>
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+        <p className="text-sm text-fg-muted">컬렉션이 삭제되었습니다.</p>
+        <BackLink href="/collections" label="컬렉션 목록" />
       </main>
     )
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
-      <h1 className="text-xl font-semibold text-fg">스마트 컬렉션</h1>
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
+      <div className="flex flex-col gap-1">
+        <BackLink href="/collections" label="컬렉션 목록" />
+        <h1 className="text-xl font-semibold text-fg">스마트 컬렉션</h1>
+      </div>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {(!collection || !filter) && !error && <p className="text-sm text-fg-subtle">불러오는 중…</p>}
@@ -146,7 +150,7 @@ export default function CollectionDetail({ id }: { id: string }) {
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-fg-muted">이름</span>
               <input
-                className="rounded-md border border-border px-3 py-2 text-sm"
+                className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -154,12 +158,12 @@ export default function CollectionDetail({ id }: { id: string }) {
 
             <FilterFields value={filter} onChange={setFilter} />
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={saving}
                 onClick={save}
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+                className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
               >
                 저장
               </button>
@@ -167,7 +171,7 @@ export default function CollectionDetail({ id }: { id: string }) {
                 type="button"
                 disabled={saving}
                 onClick={remove}
-                className="rounded-md border border-red-300 dark:border-red-700 px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50"
+                className={`${TOUCH_TARGET} rounded-md border border-red-300 dark:border-red-700 px-4 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50`}
               >
                 컬렉션 삭제
               </button>
@@ -182,7 +186,7 @@ export default function CollectionDetail({ id }: { id: string }) {
             <ul className="flex flex-col gap-2">
               {recordings?.map((r) => (
                 <li key={r.recordingId} className="rounded-lg border border-border bg-surface p-3">
-                  <Link href={`/recordings/${r.recordingId}`} className="font-medium text-fg hover:underline">
+                  <Link href={`/recordings/${r.recordingId}`} className={`${TOUCH_TARGET} font-medium break-words text-fg hover:underline`}>
                     {r.title}
                   </Link>
                   <span className="ml-2 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{r.status}</span>

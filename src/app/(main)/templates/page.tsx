@@ -6,6 +6,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { STRETCHED_LINK } from '@/components/nav/stretchedLink'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface TemplateListItem {
   id: string
@@ -43,12 +44,12 @@ export default function TemplatesPage() {
   }, [])
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-fg">템플릿</h1>
         <Link
           href="/templates/new"
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg`}
         >
           새 템플릿
         </Link>
@@ -66,8 +67,8 @@ export default function TemplatesPage() {
         <ul className="flex flex-col gap-3">
           {templates.map((t) => (
             <li key={t.id} className="relative rounded-lg border border-border bg-surface p-4">
-              <div className="flex items-center gap-2">
-                <Link href={`/templates/${t.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href={`/templates/${t.id}`} className={`min-w-0 font-medium break-words text-fg hover:underline ${STRETCHED_LINK}`}>
                   {t.name}
                 </Link>
                 <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted">{t.category}</span>

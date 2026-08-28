@@ -15,6 +15,8 @@
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface Citation {
   sourceType: 'RECORDING' | 'KNOWLEDGE'
@@ -59,7 +61,7 @@ function CitationChip({ citation }: { citation: Citation }) {
     return (
       <Link
         href={`/recordings/${citation.sourceId}${hash}`}
-        className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted hover:bg-surface-hover"
+        className={`${TOUCH_TARGET} max-w-full gap-1 break-all rounded-full bg-surface-muted px-3 text-xs text-fg-muted hover:bg-surface-hover`}
         title={citation.snippet}
       >
         🎙 {citation.title}
@@ -70,7 +72,7 @@ function CitationChip({ citation }: { citation: Citation }) {
   return (
     <Link
       href="/knowledge"
-      className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-xs text-fg-muted hover:bg-surface-hover"
+      className={`${TOUCH_TARGET} max-w-full gap-1 break-all rounded-full bg-surface-muted px-3 text-xs text-fg-muted hover:bg-surface-hover`}
       title={citation.snippet}
     >
       📄 {citation.title}
@@ -179,7 +181,8 @@ export default function AskThread({ threadId }: { threadId: string }) {
 
   if (forbidden) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+        <BackLink href="/ask" label="Ask 목록" />
         <p className="text-sm text-fg-subtle">Ask Q&A는 OWNER 계정 전용 기능입니다.</p>
       </main>
     )
@@ -187,20 +190,24 @@ export default function AskThread({ threadId }: { threadId: string }) {
 
   if (loadError) {
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+        <BackLink href="/ask" label="Ask 목록" />
         <p className="text-sm text-red-600 dark:text-red-400">{loadError}</p>
       </main>
     )
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
-      <h1 className="text-xl font-semibold text-fg">{thread?.title || 'Ask'}</h1>
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
+      <div className="flex flex-col gap-1">
+        <BackLink href="/ask" label="Ask 목록" />
+        <h1 className="text-xl font-semibold break-words text-fg">{thread?.title || 'Ask'}</h1>
+      </div>
 
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
-        <span>검색 범위</span>
+        <span className="shrink-0">검색 범위</span>
         <select
-          className="rounded-md border border-border px-2 py-1 text-xs"
+          className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border px-2 text-xs sm:flex-none`}
           value={scope.type === 'ALL' ? 'ALL' : scope.id}
           onChange={(e) => {
             const v = e.target.value
@@ -221,7 +228,7 @@ export default function AskThread({ threadId }: { threadId: string }) {
         {messages.map((m) => (
           <div key={m.id} className={`flex flex-col gap-2 ${m.role === 'USER' ? 'items-end' : 'items-start'}`}>
             <div
-              className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${
+              className={`max-w-[85%] break-words whitespace-pre-wrap rounded-lg px-3 py-2 text-sm ${
                 m.role === 'USER' ? 'bg-accent text-accent-fg' : 'bg-surface-muted text-fg'
               }`}
             >
@@ -243,7 +250,7 @@ export default function AskThread({ threadId }: { threadId: string }) {
 
       <form onSubmit={handleSubmit} className="flex gap-2">
         <input
-          className="flex-1 rounded-md border border-border px-3 py-2 text-sm"
+          className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border px-3 py-2 text-sm`}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="질문을 입력하세요"
@@ -252,7 +259,7 @@ export default function AskThread({ threadId }: { threadId: string }) {
         <button
           type="submit"
           disabled={loading || !input.trim()}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {loading ? '응답 생성 중…' : '전송'}
         </button>

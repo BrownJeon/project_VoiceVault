@@ -17,6 +17,8 @@
  */
 import { useState } from 'react'
 import type { TranscriptViewerSegment, TranscriptViewerSpeaker } from './TranscriptViewer'
+import { SEGMENT_ROW, SEGMENT_META } from './segmentLayout'
+import { TOUCH_TARGET, TOUCH_TARGET_ICON, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export interface EditableTranscriptSegment extends TranscriptViewerSegment {
   /** 사람이 정정한 시각(ISO 문자열). null/undefined면 STT 원문 그대로. */
@@ -149,11 +151,11 @@ export default function TranscriptEditor({
           <div
             key={seg.id}
             id={`t-${Math.floor(seg.startSec)}`}
-            className="group flex gap-3 border-l-4 pl-3 scroll-mt-4"
+            className={`group ${SEGMENT_ROW}`}
             style={{ borderColor: color }}
           >
-            <div className="flex w-24 shrink-0 flex-col text-xs text-fg-subtle">
-              <span className="font-medium" style={{ color }}>
+            <div className={SEGMENT_META}>
+              <span className="font-medium break-words" style={{ color }}>
                 {name}
               </span>
               <span>
@@ -167,7 +169,7 @@ export default function TranscriptEditor({
                 <textarea
                   aria-label="세그먼트 텍스트"
                   className="w-full rounded-md border border-border p-2 text-sm"
-                  rows={3}
+                  rows={4}
                   value={draftText}
                   onChange={(e) => setDraftText(e.target.value)}
                   // Esc=취소(§5). 저장은 명시적으로 버튼을 누르게 둔다 — 전사 원문은 개행이
@@ -178,7 +180,7 @@ export default function TranscriptEditor({
                 />
                 <select
                   aria-label="화자"
-                  className="self-start rounded-md border border-border px-2 py-1 text-xs"
+                  className={`${TOUCH_TARGET_FIELD} self-start rounded-md border border-border px-2 text-xs`}
                   value={draftSpeakerId}
                   onChange={(e) => setDraftSpeakerId(e.target.value)}
                 >
@@ -195,7 +197,7 @@ export default function TranscriptEditor({
                     type="button"
                     disabled={saving}
                     onClick={() => void save(seg)}
-                    className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-accent-fg disabled:opacity-50"
+                    className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-xs font-medium text-accent-fg disabled:opacity-50`}
                   >
                     {saving ? '저장 중…' : '저장'}
                   </button>
@@ -203,21 +205,24 @@ export default function TranscriptEditor({
                     type="button"
                     disabled={saving}
                     onClick={cancelEdit}
-                    className="rounded-md border border-border px-3 py-1 text-xs text-fg-muted disabled:opacity-50"
+                    className={`${TOUCH_TARGET} rounded-md border border-border px-4 text-xs text-fg-muted disabled:opacity-50`}
                   >
                     취소
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="flex flex-1 items-start gap-2">
-                <p className="flex-1 text-sm leading-relaxed text-fg">{seg.text}</p>
+              <div className="flex min-w-0 flex-1 items-start gap-2">
+                <p className="min-w-0 flex-1 text-sm leading-relaxed break-words text-fg">{seg.text}</p>
                 {editable && (
                   <button
                     type="button"
                     aria-label={`${formatTime(seg.startSec)} 세그먼트 수정`}
                     onClick={() => startEdit(seg)}
-                    className="shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-fg-subtle opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
+                    // 모바일에는 hover가 없다 — `opacity-0`을 전 폭에 걸어두면 터치 사용자에게
+                    // 수정 버튼이 아예 보이지도, 눌리지도 않는다(기존 동작). `sm:` 이상에서만
+                    // 기존 hover 노출 방식을 유지한다. `sm:focus:`는 키보드 접근을 위해 유지.
+                    className={`${TOUCH_TARGET_ICON} shrink-0 rounded-md border border-border text-xs text-fg-subtle transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus:opacity-100`}
                   >
                     ✏️
                   </button>

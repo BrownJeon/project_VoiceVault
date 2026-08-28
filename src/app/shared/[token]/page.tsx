@@ -26,9 +26,16 @@ function isPastExpiry(expiresAt: Date | null): boolean {
   return expiresAt !== null && expiresAt.getTime() <= Date.now()
 }
 
+/**
+ * task-023 B-5 정책 예외(의도) — 이 컴포넌트를 쓰는 5곳의 막다른 화면(잘못된·존재하지 않는·
+ * 폐기된·만료된 링크, 녹음 없음) 전부에 `BackLink`를 두지 않는다.
+ * 로그인 없이 열람하는 공개 페이지라 열람자가 VoiceVault 사용자가 아닐 수 있고,
+ * 앱 내부 목록으로 보내는 것은 의미가 없다(로그인 벽에 부딪힌다). 링크가 만료·폐기됐다는
+ * 사실만 알리고 끝내는 것이 맞다.
+ */
 function UnavailableMessage({ reason }: { reason: string }) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-2 px-4 py-20">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-2 px-4 py-12 sm:py-20">
       <p className="text-sm text-fg-subtle">{reason}</p>
     </main>
   )
@@ -63,13 +70,13 @@ export default async function SharedRecordingPage({ params }: { params: Promise<
   const mindMapByAnalysisId = new Map(recording.mindMaps.filter((m) => m.analysisId).map((m) => [m.analysisId as string, m]))
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="rounded-md border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950 px-4 py-2 text-xs text-amber-700 dark:text-amber-300">
         공유 링크로 열람 중인 읽기 전용 페이지입니다. 로그인이 필요하지 않습니다.
       </div>
 
       <div>
-        <h1 className="text-xl font-semibold text-fg">{recording.title}</h1>
+        <h1 className="text-xl font-semibold break-words text-fg">{recording.title}</h1>
         <p className="text-sm text-fg-subtle">{formatKst(recording.createdAt)}</p>
       </div>
 
@@ -82,13 +89,13 @@ export default async function SharedRecordingPage({ params }: { params: Promise<
       {recording.analyses.map((a) => {
         const mindMap = mindMapByAnalysisId.get(a.id)
         return (
-          <section key={a.id} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
+          <section key={a.id} className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 sm:p-5">
             <div>
               <h2 className="text-sm font-semibold text-fg">{a.template.name}</h2>
               <p className="text-xs text-fg-subtle">{formatKst(a.createdAt)}</p>
             </div>
 
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
+            <pre className="max-h-96 overflow-auto break-words whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
               {JSON.stringify(a.resultJson, null, 2)}
             </pre>
 

@@ -10,6 +10,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { buildDeleteConfirmMessage } from './_lib/deleteConfirm'
 import { RAISED, STRETCHED_LINK } from '@/components/nav/stretchedLink'
+import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 
 interface RecordingListItem {
   id: string
@@ -96,12 +97,12 @@ export default function RecordingsPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold text-fg">녹음</h1>
         <Link
           href="/recordings/upload"
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg"
+          className={`${TOUCH_TARGET} shrink-0 rounded-md bg-accent px-4 text-sm font-medium text-accent-fg`}
         >
           녹음 업로드
         </Link>
@@ -122,10 +123,10 @@ export default function RecordingsPage() {
             return (
               <li key={r.id} className="relative rounded-lg border border-border bg-surface p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <Link href={`/recordings/${r.id}`} className={`font-medium text-fg hover:underline ${STRETCHED_LINK}`}>
+                  <Link href={`/recordings/${r.id}`} className={`min-w-0 font-medium break-words text-fg hover:underline ${STRETCHED_LINK}`}>
                     {r.title}
                   </Link>
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
                     <span
                       className={`rounded-full px-2 py-0.5 text-xs ${STATUS_STYLE[r.status] ?? 'bg-surface-muted text-fg-muted'}`}
                     >
@@ -136,7 +137,7 @@ export default function RecordingsPage() {
                       aria-label={`${r.title} 삭제`}
                       disabled={deletingId === r.id}
                       onClick={() => void remove(r)}
-                      className={`${RAISED} rounded-md border border-red-200 dark:border-red-800 px-2 py-1 text-xs text-red-600 dark:text-red-400 disabled:opacity-50`}
+                      className={`${RAISED} ${TOUCH_TARGET} rounded-md border border-red-200 dark:border-red-800 px-3 text-xs text-red-600 dark:text-red-400 disabled:opacity-50`}
                     >
                       {deletingId === r.id ? '삭제 중…' : '삭제'}
                     </button>

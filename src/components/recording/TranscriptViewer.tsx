@@ -8,6 +8,8 @@
  * `Math.floor()` 규칙으로 만든 `#t-<startSec>` 해시 링크가 정확히 이 세그먼트로
  * 스크롤된다.
  */
+import { SEGMENT_ROW, SEGMENT_META } from './segmentLayout'
+
 export interface TranscriptViewerSpeaker {
   id: string
   label: string
@@ -53,16 +55,16 @@ export default function TranscriptViewer({ segments, speakers }: TranscriptViewe
         const name = speaker?.displayName || speaker?.label || '화자 미상'
 
         return (
-          <div key={seg.id} id={`t-${Math.floor(seg.startSec)}`} className="flex gap-3 border-l-4 pl-3 scroll-mt-4" style={{ borderColor: color }}>
-            <div className="flex w-24 shrink-0 flex-col text-xs text-fg-subtle">
-              <span className="font-medium" style={{ color }}>
+          <div key={seg.id} id={`t-${Math.floor(seg.startSec)}`} className={SEGMENT_ROW} style={{ borderColor: color }}>
+            <div className={SEGMENT_META}>
+              <span className="font-medium break-words" style={{ color }}>
                 {name}
               </span>
               <span>
                 {formatTime(seg.startSec)}–{formatTime(seg.endSec)}
               </span>
             </div>
-            <p className="flex-1 text-sm leading-relaxed text-fg">{seg.text}</p>
+            <p className="min-w-0 flex-1 text-sm leading-relaxed break-words text-fg">{seg.text}</p>
           </div>
         )
       })}

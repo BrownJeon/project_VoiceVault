@@ -12,6 +12,7 @@
  */
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 interface NotebookOption {
   id: string
@@ -165,8 +166,11 @@ export default function AdminKeysPage() {
   }
 
   if (forbidden) {
+    // task-023 B-5 정책 예외(의도) — 이 막다른 화면에는 `BackLink`를 두지 않는다. 목록→상세
+    // 관계의 상세가 아니라 네비게이션에서 바로 오는 최상위 화면이라 "돌아갈 목록"이 없다.
+    // 복귀 수단은 B-2에서 sticky가 된 상단 바(모바일은 햄버거)이며 항상 화면에 남아 있다.
     return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-10">
+      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
         <h1 className="text-xl font-semibold text-fg">지식 API 키 관리</h1>
         <p className="text-sm text-red-600 dark:text-red-400">OWNER 계정만 접근할 수 있습니다.</p>
       </main>
@@ -174,7 +178,7 @@ export default function AdminKeysPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div>
         <h1 className="text-xl font-semibold text-fg">지식 API 키 관리</h1>
         <p className="mt-1 text-sm text-fg-subtle">
@@ -190,7 +194,7 @@ export default function AdminKeysPage() {
           <button
             type="button"
             onClick={() => setJustCreatedKey(null)}
-            className="self-start rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg"
+            className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-3 text-xs font-medium text-accent-fg`}
           >
             확인했습니다
           </button>
@@ -205,7 +209,7 @@ export default function AdminKeysPage() {
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">프로젝트명</span>
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             placeholder="예: bjj-trainning"
@@ -216,7 +220,7 @@ export default function AdminKeysPage() {
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">허용 노트북 ID (쉼표 구분, 비우면 내 모든 노트북 허용)</span>
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={allowedNotebookIds}
             onChange={(e) => setAllowedNotebookIds(e.target.value)}
             placeholder="비우면 이 키가 내(발급자) 계정의 모든 노트북에 접근할 수 있습니다"
@@ -226,7 +230,7 @@ export default function AdminKeysPage() {
             데이터는 이 필드를 비워도 노출되지 않습니다.
           </span>
           {notebooks.length > 0 && (
-            <span className="text-xs text-fg-subtle">
+            <span className="text-xs break-all text-fg-subtle">
               참고(내 노트북): {notebooks.map((n) => `${n.name}=${n.id}`).join(' · ')}
             </span>
           )}
@@ -235,20 +239,20 @@ export default function AdminKeysPage() {
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">허용 태그 (쉼표 구분, 비우면 전체 허용)</span>
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={allowedTags}
             onChange={(e) => setAllowedTags(e.target.value)}
             placeholder="예: project.bjj, public.*"
           />
         </label>
 
-        <div className="flex gap-4">
+        <div className="flex flex-col gap-4 sm:flex-row">
           <label className="flex flex-1 flex-col gap-1 text-sm">
             <span className="font-medium text-fg-muted">분당 요청 한도(rpm)</span>
             <input
               type="number"
               min={1}
-              className="rounded-md border border-border px-3 py-2 text-sm"
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
               value={rpm}
               onChange={(e) => setRpm(e.target.value)}
               placeholder="기본 60"
@@ -259,7 +263,7 @@ export default function AdminKeysPage() {
             <input
               type="number"
               min={1}
-              className="rounded-md border border-border px-3 py-2 text-sm"
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
               value={rpd}
               onChange={(e) => setRpd(e.target.value)}
               placeholder="기본 5000"
@@ -275,7 +279,7 @@ export default function AdminKeysPage() {
         <button
           type="submit"
           disabled={saving}
-          className="self-start rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {saving ? '발급 중…' : '키 발급'}
         </button>
@@ -290,7 +294,7 @@ export default function AdminKeysPage() {
             {keys.map((k) => (
               <li key={k.id} className="rounded-lg border border-border bg-surface p-4">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="min-w-0 break-words">
                     <span className="font-medium text-fg">{k.projectName}</span>
                     {k.revokedAt && <span className="ml-2 rounded-full bg-red-100 dark:bg-red-900 px-2 py-0.5 text-xs text-red-700 dark:text-red-300">폐기됨</span>}
                     {k.canPublish && !k.revokedAt && (
@@ -301,13 +305,13 @@ export default function AdminKeysPage() {
                     <button
                       type="button"
                       onClick={() => handleRevoke(k.id)}
-                      className="rounded-md bg-red-50 dark:bg-red-950 px-3 py-1.5 text-xs font-medium text-red-700 dark:text-red-300"
+                      className={`${TOUCH_TARGET} shrink-0 rounded-md bg-red-50 dark:bg-red-950 px-3 text-xs font-medium text-red-700 dark:text-red-300`}
                     >
                       폐기
                     </button>
                   )}
                 </div>
-                <div className="mt-2 flex flex-col gap-1 text-xs text-fg-subtle">
+                <div className="mt-2 flex flex-col gap-1 text-xs break-all text-fg-subtle">
                   <span>노트북 scope: {scopeLabel(k.allowedNotebookIds)}</span>
                   <span>태그 scope: {scopeLabel(k.allowedTags)}</span>
                   <span>

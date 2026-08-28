@@ -30,14 +30,14 @@ export default function SourceTypeBadge({ sourceType, originRef }: Props) {
   const style = STYLE_BY_TYPE[sourceType] ?? { label: sourceType, className: 'bg-surface-muted text-fg-muted' }
 
   return (
-    <span className="inline-flex items-center gap-1.5">
+    <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${style.className}`}>{style.label}</span>
       {originRef && sourceType === 'URL' && (
         <a
           href={originRef}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-xs text-fg-subtle hover:underline"
+          className="inline-flex min-h-11 items-center text-xs break-all text-fg-subtle hover:underline"
         >
           {urlHostname(originRef)}
         </a>

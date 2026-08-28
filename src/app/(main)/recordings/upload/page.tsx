@@ -10,6 +10,7 @@ import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import BackLink from '@/components/nav/BackLink'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export default function RecordingUploadPage() {
   const router = useRouter()
@@ -49,7 +50,7 @@ export default function RecordingUploadPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6 px-4 py-10">
+    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex flex-col gap-1">
         <BackLink href="/recordings" label="녹음 목록" />
         <h1 className="text-xl font-semibold text-fg">녹음 업로드</h1>
@@ -69,7 +70,7 @@ export default function RecordingUploadPage() {
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">제목 (선택)</span>
           <input
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="비워두면 파일명을 사용합니다"
@@ -82,7 +83,7 @@ export default function RecordingUploadPage() {
             type="number"
             min={1}
             max={20}
-            className="rounded-md border border-border px-3 py-2 text-sm"
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
             value={numSpeakers}
             onChange={(e) => setNumSpeakers(e.target.value)}
             placeholder="정확히 알면 화자분리 정확도가 크게 올라갑니다"
@@ -94,7 +95,7 @@ export default function RecordingUploadPage() {
         <button
           type="submit"
           disabled={uploading}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {uploading ? '업로드 중…' : '업로드 및 전사 시작'}
         </button>

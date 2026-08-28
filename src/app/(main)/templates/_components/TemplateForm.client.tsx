@@ -14,6 +14,7 @@
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { buildSchemaFromFields, newField, schemaToFields, type FieldEntry, type FieldType } from './schemaFields'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
 export interface TemplateFormValues {
   name: string
@@ -132,7 +133,7 @@ export default function TemplateForm({
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">이름</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm disabled:bg-surface-muted disabled:text-fg-subtle`}
           value={name}
           onChange={(e) => setName(e.target.value)}
           disabled={readOnly}
@@ -143,7 +144,7 @@ export default function TemplateForm({
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">카테고리 (영문 소문자)</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm disabled:bg-surface-muted disabled:text-fg-subtle`}
           value={category}
           onChange={(e) => setCategory(e.target.value)}
           placeholder="예: report"
@@ -155,7 +156,7 @@ export default function TemplateForm({
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">설명 (선택)</span>
         <input
-          className="rounded-md border border-border px-3 py-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm disabled:bg-surface-muted disabled:text-fg-subtle`}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           disabled={readOnly}
@@ -180,7 +181,7 @@ export default function TemplateForm({
       <div className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-fg-muted">출력 형식 (outputSchema)</span>
-          <label className="flex items-center gap-2 text-xs text-fg-muted">
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-fg-muted">
             <input
               type="checkbox"
               checked={jsonMode}
@@ -205,14 +206,14 @@ export default function TemplateForm({
             {fields.map((f) => (
               <div key={f.key} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-3">
                 <input
-                  className="w-32 rounded-md border border-border px-2 py-1.5 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
+                  className={`${TOUCH_TARGET_FIELD} w-full rounded-md border border-border px-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle sm:w-32`}
                   placeholder="필드명"
                   value={f.name}
                   onChange={(e) => updateField(f.key, { name: e.target.value })}
                   disabled={readOnly}
                 />
                 <select
-                  className="rounded-md border border-border px-2 py-1.5 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
+                  className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle`}
                   value={f.type}
                   onChange={(e) => updateField(f.key, { type: e.target.value as FieldType })}
                   disabled={readOnly}
@@ -236,7 +237,7 @@ export default function TemplateForm({
                   </label>
                 )}
                 <input
-                  className="min-w-40 flex-1 rounded-md border border-border px-2 py-1.5 text-sm disabled:bg-surface-muted disabled:text-fg-subtle"
+                  className={`${TOUCH_TARGET_FIELD} w-full min-w-0 flex-1 rounded-md border border-border px-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle sm:w-auto sm:min-w-40`}
                   placeholder="설명"
                   value={f.description}
                   onChange={(e) => updateField(f.key, { description: e.target.value })}
@@ -246,7 +247,7 @@ export default function TemplateForm({
                   <button
                     type="button"
                     onClick={() => setFields((prev) => prev.filter((x) => x.key !== f.key))}
-                    className="text-xs text-red-600 dark:text-red-400"
+                    className={`${TOUCH_TARGET} rounded-md px-2 text-xs text-red-600 dark:text-red-400`}
                   >
                     삭제
                   </button>
@@ -257,7 +258,7 @@ export default function TemplateForm({
               <button
                 type="button"
                 onClick={() => setFields((prev) => [...prev, newField()])}
-                className="self-start rounded-md border border-border px-3 py-1.5 text-xs font-medium text-fg-muted"
+                className={`${TOUCH_TARGET} self-start rounded-md border border-border px-3 text-xs font-medium text-fg-muted`}
               >
                 + 필드 추가
               </button>
@@ -279,7 +280,7 @@ export default function TemplateForm({
           type="submit"
           disabled={saving || readOnly}
           title={readOnly ? disabledReason : undefined}
-          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-accent-fg disabled:opacity-50"
+          className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
           {saving ? '저장 중…' : submitLabel}
         </button>

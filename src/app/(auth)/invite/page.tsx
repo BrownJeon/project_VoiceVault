@@ -88,7 +88,7 @@ export default function InvitePage() {
         <div role="alert" className="w-full max-w-sm rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950 px-4 py-3 text-sm text-red-700 dark:text-red-300">
           {loadError}
         </div>
-        <a href="/login" className="text-sm text-fg-subtle underline hover:text-fg">
+        <a href="/login" className="inline-flex min-h-11 items-center text-sm text-fg-subtle underline hover:text-fg">
           로그인으로 돌아가기
         </a>
       </main>
@@ -97,7 +97,7 @@ export default function InvitePage() {
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4">
-      <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-border bg-surface p-8 shadow-sm">
+      <div className="flex w-full max-w-sm flex-col gap-5 rounded-xl border border-border bg-surface p-6 shadow-sm sm:p-8">
         <div className="text-center">
           <h1 className="text-lg font-semibold tracking-tight">초대코드 입력</h1>
           <p className="mt-1 text-sm text-fg-subtle">가입을 마치려면 초대코드가 필요합니다</p>
@@ -128,7 +128,7 @@ export default function InvitePage() {
                 placeholder="초대코드를 입력하세요"
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? 'invite-error' : undefined}
-                className="rounded-md border border-border px-3 py-2 font-mono text-sm tracking-wider outline-none focus:border-fg-subtle"
+                className="min-h-11 rounded-md border border-border px-3 py-2 font-mono text-sm tracking-wider outline-none focus:border-fg-subtle"
               />
             </div>
           )}
@@ -140,13 +140,13 @@ export default function InvitePage() {
           <button
             type="submit"
             disabled={!canSubmit}
-            className="rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-fg transition disabled:opacity-50"
+            className="min-h-11 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-accent-fg transition disabled:opacity-50"
           >
             {busy ? '가입 처리 중…' : '가입 완료'}
           </button>
         </form>
 
-        <a href="/login" className="text-center text-xs text-fg-subtle underline hover:text-fg-muted">
+        <a href="/login" className="inline-flex min-h-11 items-center justify-center text-center text-xs text-fg-subtle underline hover:text-fg-muted">
           취소하고 로그인으로 돌아가기
         </a>
       </div>
