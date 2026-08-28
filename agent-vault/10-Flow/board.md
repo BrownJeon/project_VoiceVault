@@ -10,6 +10,8 @@ tags:
 
 ## Todo
 
+- **[사용자 지시] 모바일 UX 개선 8건 (작업절차서 완성)** → [[task-023-mobile-ux-round]]
+
 - 세그먼트 동시 수정 시 fullText lost update 가능성(미검증 관찰, 선행 결함) — 재현 확인 후 판단
 - whisper `max_memory_restart: 8G`의 60분 녹음 적정성 재확인
 - 분석 경로 구조 전환 검토(≈520초 대 nginx 600초, 여유 80초 — 값 조정의 천장)
@@ -23,6 +25,9 @@ tags:
 ## Review
 
 ## Done
+
+- 템플릿 분석 비동기 전환(fire-and-forget+폴링) — 220.9초→응답 1.7초, 중복 409 → [[task-022-async-analysis]]
+- LLM 예산 실측 반영 + llmClient node:http 전환(undici 300초 5번째 인스턴스) → [[task-021-llm-timeout-and-silent-failure]]
 
 - LLM 타임아웃을 작업량에서 유도 + 조용한 실패 제거 + REV-017 L-1 — 배포·실측(추천 49.5초, 옛 60초 상한에 임계) → [[task-021-llm-timeout-and-silent-failure]]
 
