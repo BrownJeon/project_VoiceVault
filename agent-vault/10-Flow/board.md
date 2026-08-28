@@ -10,16 +10,21 @@ tags:
 
 ## Todo
 
+- 세그먼트 동시 수정 시 fullText lost update 가능성(미검증 관찰, 선행 결함) — 재현 확인 후 판단
+- whisper `max_memory_restart: 8G`의 60분 녹음 적정성 재확인
+- 분석 경로 구조 전환 검토(≈520초 대 nginx 600초, 여유 80초 — 값 조정의 천장)
 
 - 라이브 브라우저 E2E 전수 검증(52개 시나리오, 11개 파트) → [[task-014-live-browser-e2e]]
   - **task-015 완료 후 진행**(A안 — 개선된 화면까지 한 번에 검증해 재테스트 중복 제거)
 
 ## Doing
-- LLM 타임아웃 변동폭 + 조용한 실패, REV-017 L-1 → [[task-021-llm-timeout-and-silent-failure]]
+
 
 ## Review
 
 ## Done
+
+- LLM 타임아웃을 작업량에서 유도 + 조용한 실패 제거 + REV-017 L-1 — 배포·실측(추천 49.5초, 옛 60초 상한에 임계) → [[task-021-llm-timeout-and-silent-failure]]
 
 - 세그먼트 수정 API 트랜잭션 예산(같은 계열 4번째) — 배포·실측 검증(524세그먼트 수정 2.31초) → [[task-020-segment-edit-tx-budget]]
 - 긴 녹음 DB 저장 트랜잭션 타임아웃(P2028) — 작업 축소+예산 유도, 라이브 실측 elapsed=1781ms/budget=75720ms → [[task-019-transaction-timeout]]
