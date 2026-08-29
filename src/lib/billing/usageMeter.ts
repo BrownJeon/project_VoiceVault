@@ -69,7 +69,12 @@ export interface ChargeDenied {
 
 export type ChargeResult = ChargeSuccess | ChargeDenied
 
-const BILLING_URL = '/billing'
+/**
+ * 402 응답이 사용자를 보낼 화면. task-023 라운드 D §2-4 — 이전 값 `/billing`은 **존재한 적
+ * 없는 페이지**라, MEMBER가 잔액 부족·구독 만료로 402를 받으면 죽은 URL로 안내됐다.
+ * 이 라운드가 결제 표기의 실체로 `/profile`을 만들었으므로 그쪽을 가리킨다.
+ */
+const BILLING_URL = '/profile'
 
 function deny(body: Omit<ChargeDeniedBody, 'billingUrl'>): ChargeDenied {
   return { allowed: false, status: 402, body: { ...body, billingUrl: BILLING_URL } }

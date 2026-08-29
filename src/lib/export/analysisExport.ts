@@ -163,7 +163,7 @@ const CONTROL_AND_PATH_CHARS_RE = new RegExp(
  *  구분자를 제거해 헤더 인젝션·경로 조작 여지를 없앤다(`mail/header-safe.ts`의
  *  `sanitizeHeaderText`와 같은 방어 원칙, 다만 이건 헤더가 아니라 파일명 문맥이라
  *  별도 함수로 둔다). */
-export function buildExportFilename(recordingTitle: string, ext: 'md' | 'json'): ExportFilename {
+export function buildExportFilename(recordingTitle: string, ext: 'md' | 'json' | 'zip'): ExportFilename {
   const cleaned = recordingTitle
     .replace(CONTROL_AND_PATH_CHARS_RE, ' ')
     .replace(/\s+/g, ' ')

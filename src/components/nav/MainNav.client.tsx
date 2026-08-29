@@ -192,8 +192,19 @@ export default function MainNav({ email, isOwner }: { email: string; isOwner: bo
           ))}
         </div>
 
-        <div className="hidden shrink-0 items-center gap-3 sm:flex">
-          <span className="text-xs text-fg-subtle">{email}</span>
+        <div className="hidden min-w-0 shrink items-center gap-3 sm:flex">
+          {/* task-023 라운드 D §1-1 — 이메일 표시가 곧 `/profile` 입구다. `NAV_LINKS`에 10번째
+              항목을 추가하지 않는다(메뉴 밀도 유지, 드로어·데스크톱 모두 같은 규칙).
+              색이 `fg-subtle`에서 `fg-muted`로 바뀐 것은 hover 배경이 tinted(`surface-muted`)라
+              라운드 A의 계약("tinted 배경 위 텍스트는 `fg-muted`")을 지키기 위해서다. */}
+          <Link
+            href="/profile"
+            aria-label="내 프로필"
+            aria-current={isActive(pathname, '/profile') ? 'page' : undefined}
+            className={`${TOUCH_TARGET} min-w-0 rounded-md px-2 text-xs text-fg-muted hover:bg-surface-muted`}
+          >
+            <span className="min-w-0 truncate">{email}</span>
+          </Link>
           <button
             type="button"
             onClick={handleLogout}
@@ -256,7 +267,17 @@ export default function MainNav({ email, isOwner }: { email: string; isOwner: bo
             {/* 이전에는 이메일·로그아웃이 `hidden sm:inline`이라 모바일 사용자는 자기 계정이
                 뭔지 볼 수도, 로그아웃할 수도 없었다. 드로어 안으로 옮긴다. */}
             <div className="mt-1 flex items-center justify-between gap-3 border-t border-border pt-2">
-              <span className="min-w-0 truncate text-xs text-fg-subtle">{email}</span>
+              {/* 데스크톱 바와 같은 규칙 — 이메일이 `/profile` 입구다(§1-1). 링크 이동이므로
+                  다른 드로어 링크와 동일하게 `setOpen(false)`만 하고 포커스는 되돌리지 않는다. */}
+              <Link
+                href="/profile"
+                aria-label="내 프로필"
+                aria-current={isActive(pathname, '/profile') ? 'page' : undefined}
+                onClick={() => setOpen(false)}
+                className={`${TOUCH_TARGET} min-w-0 flex-1 justify-start rounded-md px-2 text-xs text-fg-muted hover:bg-surface-muted`}
+              >
+                <span className="min-w-0 truncate">{email}</span>
+              </Link>
               <button
                 type="button"
                 onClick={handleLogout}

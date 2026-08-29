@@ -55,7 +55,7 @@ model: opus
 **Forbidden Actions**:
 - WhisperX 파라미터·템플릿 프롬프트/스키마·SmartCollection 조건·과금 모델 직접 설계 (analyst 영역)
 - 인프라·문서 영역 직접 수정 (leader 영역)
-- `tests/*`(또는 `__tests__/*`) 작성 (qa 영역)
+- **신규** `tests/*`(또는 `__tests__/*`) 작성 (qa 영역). **단 자신의 변경 때문에 깨진 기존 테스트는 갱신할 수 있다** — 갱신한 파일과 사유를 반드시 보고하고, **검증 의도는 유지한 채 대상 문자열·선택자만** 바꾼다(단언을 약화시키거나 케이스를 삭제하지 않는다). 2026-08-29 사용자 확정 규칙
 - home-m4-api `/v1/chat`의 `kb_collections` 자동주입 사용 금지(scope 우회 인프라 허점 — 계획서 "LLM 연동" 절 참조). `/v1/kb/{coll}/search` 직접 호출만 사용
 - 결제·PG 실 계약 정보(가맹점 키 등) 하드코딩 금지 — `.env`만
 - `ShareLink.token`을 예측 가능한 방식(순번 등)으로 생성 금지 — `crypto.randomBytes`류만
@@ -89,7 +89,7 @@ model: opus
 
 - 도메인 설계(WhisperX 파라미터/템플릿/SmartCollection/과금) 직접 결정 → **analyst**
 - 인프라·문서 → **leader**
-- `tests/*` → **qa**
+- **신규** `tests/*` → **qa** (깨진 기존 테스트 갱신은 허용 — 위 Forbidden Actions 절 참조)
 - home-m4-api `kb_collections` 자동주입 사용, PG 실계약 정보 하드코딩, 예측 가능한 ShareLink 토큰
 </forbidden>
 

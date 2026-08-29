@@ -142,7 +142,7 @@ describe('checkAndCharge — TOKEN (analyst 산출물6 #2, #3)', () => {
         message: '토큰 잔액이 부족합니다. (필요 2 VVT, 잔액 1 VVT)',
         required: 2,
         balance: 1,
-        billingUrl: '/billing',
+        billingUrl: '/profile',
       },
     })
     expect(prisma.tokenLedgerEntry.create).not.toHaveBeenCalled()
@@ -181,7 +181,7 @@ describe('checkAndCharge — SUBSCRIPTION (analyst 산출물6 #4, #5)', () => {
     expect(result).toEqual({
       allowed: false,
       status: 402,
-      body: { error: 'SUBSCRIPTION_INACTIVE', message: '구독이 활성 상태가 아닙니다.', billingUrl: '/billing' },
+      body: { error: 'SUBSCRIPTION_INACTIVE', message: '구독이 활성 상태가 아닙니다.', billingUrl: '/profile' },
     })
     expect(prisma.usageEvent.create).not.toHaveBeenCalled()
   })
@@ -212,7 +212,7 @@ describe('checkAndCharge — SUBSCRIPTION (analyst 산출물6 #4, #5)', () => {
         message: '이번 결제 주기의 사용량 한도를 초과했습니다.',
         quota: 600,
         used: 599,
-        billingUrl: '/billing',
+        billingUrl: '/profile',
       },
     })
     expect(prisma.usageEvent.create).not.toHaveBeenCalled()

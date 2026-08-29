@@ -52,47 +52,86 @@ export function periodStart(sub: Pick<Subscription, 'currentPeriodEnd'>, now: Da
   return start
 }
 
+/** lazy 전이가 발생했을 때 `Subscription` 행에 반영해야 하는 변경분. */
+export interface EffectiveStateTransition {
+  status: 'PAST_DUE' | 'CANCELED'
+  graceUntil: Date | null
+}
+
+export interface EffectiveStateResolution {
+  state: SubscriptionState
+  /** 저장된 status가 이미 실효 상태와 같으면 null(= DB 쓰기 없음). */
+  transition: EffectiveStateTransition | null
+}
+
+/**
+ * 실효 상태 **판정만** 하는 순수 함수 — DB를 읽지도 쓰지도 않는다(task-023 라운드 D §2-3).
+ *
+ * 이 파일 상단 계약이 "상태 전이는 웹훅 처리기 + usageMeter 두 곳에서만"이라고 못박고
+ * 있는데, `/profile` **조회**가 `resolveEffectiveState`를 부르면 그 조회 한 번이 세 번째
+ * 전이 지점이 된다(GET이 상태를 바꾸는 것 자체도 나쁘다). 그래서 판정과 쓰기를 갈라,
+ * 화면은 이 함수만 쓰고 쓰기는 `resolveEffectiveState`에 그대로 남긴다.
+ *
+ * **동작 불변이 이 추출의 전제다** — `resolveEffectiveState`는 아래에서 이 함수의
+ * `transition`을 그대로 `update`의 `data`로 넘기므로, 이전 구현이 하던 update 호출
+ * (인자 포함)과 완전히 동일하다(기존 테스트가 그 인자를 정확히 단언한다).
+ */
+export function computeEffectiveStateWithTransition(
+  sub: Subscription | null,
+  now: Date = new Date(),
+): EffectiveStateResolution {
+  if (!sub) return { state: 'NONE', transition: null }
+
+  if (sub.status === 'ACTIVE') {
+    if (!sub.currentPeriodEnd || now <= sub.currentPeriodEnd) return { state: 'ACTIVE', transition: null }
+
+    // 기간이 지났는데 아직 갱신 웹훅이 반영되지 않은 상태 — lazy 전이 트리거.
+    if (sub.cancelAtPeriodEnd) {
+      return { state: 'CANCELED', transition: { status: 'CANCELED', graceUntil: null } }
+    }
+    const graceUntil = computeGraceUntil(sub.currentPeriodEnd)
+    if (now > graceUntil) {
+      return { state: 'CANCELED', transition: { status: 'CANCELED', graceUntil: null } }
+    }
+    return { state: 'PAST_DUE', transition: { status: 'PAST_DUE', graceUntil } }
+  }
+
+  if (sub.status === 'PAST_DUE') {
+    if (sub.graceUntil && now > sub.graceUntil) {
+      return { state: 'CANCELED', transition: { status: 'CANCELED', graceUntil: null } }
+    }
+    return { state: 'PAST_DUE', transition: null }
+  }
+
+  // NONE | CANCELED — 그대로(둘 다 usageMeter 입장에선 "비활성"으로 동일 취급되지만 값 자체는 보존).
+  return { state: sub.status === 'CANCELED' ? 'CANCELED' : 'NONE', transition: null }
+}
+
+/** 위 함수의 상태만 필요한 호출부(읽기 전용 화면)용 얇은 래퍼. */
+export function computeEffectiveState(sub: Subscription | null, now: Date = new Date()): SubscriptionState {
+  return computeEffectiveStateWithTransition(sub, now).state
+}
+
 /**
  * 저장된 status에 lazy 전이를 반영한 "실효 상태"를 계산한다(산출물4 의사코드
  * `effectiveState`). 전이가 발생하면 DB도 함께 갱신한다 — 호출부(usageMeter)는 반환된
  * 상태만 보고 판정하면 된다. 락 없이 호출된다(analyst "쿼터는 soft limit — 감수" 승인
  * 사항, 산출물4 참조 — 동시 요청이 경계에서 겹치면 이 갱신도 살짝 늦게 반영될 수 있지만
  * 보호 장치이지 과금이 아니므로 v1은 그대로 둔다).
+ *
+ * **이 함수는 쓰기를 하므로 "전이 지점"이다.** 상태만 알고 싶은 읽기 경로는 반드시
+ * `computeEffectiveState`를 쓸 것.
  */
 export async function resolveEffectiveState(
   sub: Subscription | null,
   now: Date = new Date(),
   client: PrismaOrTx = prisma,
 ): Promise<SubscriptionState> {
-  if (!sub) return 'NONE'
-
-  if (sub.status === 'ACTIVE') {
-    if (!sub.currentPeriodEnd || now <= sub.currentPeriodEnd) return 'ACTIVE'
-
-    // 기간이 지났는데 아직 갱신 웹훅이 반영되지 않은 상태 — lazy 전이 트리거.
-    if (sub.cancelAtPeriodEnd) {
-      await client.subscription.update({ where: { id: sub.id }, data: { status: 'CANCELED', graceUntil: null } })
-      return 'CANCELED'
-    }
-    const graceUntil = computeGraceUntil(sub.currentPeriodEnd)
-    if (now > graceUntil) {
-      await client.subscription.update({ where: { id: sub.id }, data: { status: 'CANCELED', graceUntil: null } })
-      return 'CANCELED'
-    }
-    await client.subscription.update({ where: { id: sub.id }, data: { status: 'PAST_DUE', graceUntil } })
-    return 'PAST_DUE'
+  const { state, transition } = computeEffectiveStateWithTransition(sub, now)
+  if (sub && transition) {
+    await client.subscription.update({ where: { id: sub.id }, data: transition })
   }
-
-  if (sub.status === 'PAST_DUE') {
-    if (sub.graceUntil && now > sub.graceUntil) {
-      await client.subscription.update({ where: { id: sub.id }, data: { status: 'CANCELED', graceUntil: null } })
-      return 'CANCELED'
-    }
-    return 'PAST_DUE'
-  }
-
-  // NONE | CANCELED — 그대로(둘 다 usageMeter 입장에선 "비활성"으로 동일 취급되지만 값 자체는 보존).
-  return sub.status === 'CANCELED' ? 'CANCELED' : 'NONE'
+  return state
 }
 
 export type TransitionResult = { applied: true; sub: Subscription } | { applied: false; reason: string }

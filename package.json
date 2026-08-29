@@ -30,7 +30,8 @@
     "nodemailer": "9.0.5",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "unpdf": "1.7.0"
+    "unpdf": "1.7.0",
+    "yazl": "3.3.1"
   },
   "devDependencies": {
     "@swc/jest": "0.2.39",
@@ -43,6 +44,7 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/yazl": "3.3.1",
     "eslint": "^9",
     "eslint-config-next": "16.3.2",
     "jest": "30.4.2",
