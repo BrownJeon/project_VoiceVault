@@ -17,13 +17,13 @@ import path from 'node:path'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { ensureRecordingDir, getOriginalPath } from '@/lib/storage'
-import { probeDurationSec, runTranscriptionPipeline } from '@/lib/whisper/pipeline'
-import { checkAndCharge, refundCharge } from '@/lib/billing/usageMeter'
+import { MAX_RECORDING_MIN, probeDurationSec, runTranscriptionPipeline } from '@/lib/whisper/pipeline'
+import { checkAndCharge, refundCharge, refundReasonFor } from '@/lib/billing/usageMeter'
 
 export const dynamic = 'force-dynamic'
 
-// analyst 확정값(task-002 "타임아웃·상한 제안") — 실측 전 초기값, env로 오버라이드 가능.
-const MAX_RECORDING_MIN = Number(process.env.MAX_RECORDING_MIN) || 60
+// analyst 확정값(task-002 "타임아웃·상한 제안")은 `whisper/pipeline.ts`가 단일 출처로 갖는다 —
+// 고아 전사 시효의 폴백 최악값과 같은 값이어야 하기 때문이다(REV-025-3, 그쪽 주석 참고).
 
 // task-011 [HIGH] 항목1 — whisper-service(main.py)가 asyncio.Lock 하나로 전체 추론을
 // 직렬화하는 단일 프로세스라, 비정상적으로 큰 numSpeakers(오타 포함)가 들어오면 다른 모든
@@ -178,7 +178,10 @@ export async function POST(req: NextRequest) {
     // 내부에서 Recording.status를 FAILED로 남기므로 여기선 로그만 남긴다(+선차감분 환불).
     runTranscriptionPipeline(recording.id, { numSpeakers }).catch((e) => {
       console.error(`[api/recordings] 파이프라인 비동기 실행 실패 recording=${recording.id}`, e)
-      refundCharge(session.user.id, charge, 'REFUND_STT_FAILED').catch((refundErr) => {
+      // `reason`의 상관키는 사후 정리(`recordings/orphanCleanup.ts`)가 "이미 환불된 고아"를
+      // 식별하는 근거다 — 분석 경로와 같은 이유·같은 쌍 계약이라 문자열을 직접 만들지 않고
+      // `refundReasonFor`를 거친다(usageMeter.ts "상관키 단일 출처" 절).
+      refundCharge(session.user.id, charge, refundReasonFor('STT_FAILED', recording.id)).catch((refundErr) => {
         console.error(`[api/recordings] STT 실패 환불 처리 중 오류 recording=${recording.id}`, refundErr)
       })
     })

@@ -24,6 +24,11 @@ tags:
 
 **E군 — 외부 조건 대기 (지금 할 것 없음)**
 - 실 PG(포트원) 연동 — 사용자 계약·사업자 등록 후. 구조 설계는 [[task-010-phase9-billing-structure]] 완료
+  - **★ 선행 조건(2026-08-30 확정)**: 실 TOKEN 사용자를 받기 **전에** `Analysis`/`Recording`에
+    차감 스탬프(`chargedTokens Int?` + `chargePlan String?`, nullable 추가 = `prisma db push` 무중단,
+    롤백은 컬럼 drop)를 도입할 것. task-025의 환불 재구성은 plan·cost를 **추론**하는데, 그 추론이
+    틀릴 수 있는 창(plan 변경·가격 개정·STT ±1 VVT 경계)이 남아 있다. OWNER 단독인 지금은 실피해가
+    0이지만 TOKEN 사용자가 생기면 곧바로 금전 오차가 된다 → [[task-025-cleanup-spec]] §3-4·§3-5
 - HOME-SERVER_CONFIG 저장소-실서버 드리프트 — **VoiceVault 범위 밖**
 
 ## Todo
@@ -69,7 +74,8 @@ tags:
 
 ## Doing
 
-_(없음)_
+- **task-025 고아 `RUNNING` 정리 (백로그 A-1)** — Analyst 사양 확정([[task-025-cleanup-spec]]),
+  Leader 판정 3건 완료, Developer 구현 중 → [[task-025-orphan-running-cleanup]]
 
 ## Review
 

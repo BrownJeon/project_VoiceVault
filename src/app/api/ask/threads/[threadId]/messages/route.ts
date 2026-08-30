@@ -26,7 +26,7 @@ import { kbSearch, ASK_KB_COLLECTION, type KbSearchHit } from '@/lib/ai/kbClient
 import { chatMessages, type LlmMessage } from '@/lib/ai/llmClient'
 import { hitsToSources, buildAskMessages, parseCitedIndices, buildCitations } from '@/lib/ai/askPrompt'
 import { resolveAskScope, scopeToKbFilter } from '../../../_lib/scope'
-import { checkAndCharge, refundCharge } from '@/lib/billing/usageMeter'
+import { checkAndCharge, refundCharge, refundReasonPlain } from '@/lib/billing/usageMeter'
 
 export const dynamic = 'force-dynamic'
 
@@ -110,7 +110,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ thr
     console.error(`[api/ask/threads/${threadId}/messages] LLM 응답 생성 실패`, e)
     // 선차감분 환불 — 사용자 메시지는 이미 저장됐지만(위 "사용자의 입력을 잃지 않는다"
     // 주석) 답변 생성 자체는 실패했으므로 과금은 되돌린다.
-    await refundCharge(session.user.id, charge, 'REFUND_LLM_FAILED').catch((refundErr) => {
+    //
+    // **여기만 상관키 없는 `reason`을 쓴다(task-025, 의도된 것)**: 전사·분석과 달리 이
+    // 경로는 요청 안에서 동기 실행되므로 "차감됐는데 아무도 마감해 주지 않는 고아"가 생기지
+    // 않는다 — 사후 정리 대상이 아니라 붙일 상관키도, 멱등 키가 필요한 이유도 없다.
+    // 접미사가 없어 orphanCleanup의 `in` 목록 어느 값과도 정확히 일치하지 않으므로 그쪽
+    // 판정에 끼어들지도 않는다. 접두어만은 `refundReasonPlain`으로 같은 출처에서 가져와,
+    // 이 프로젝트에 `REFUND_` 리터럴이 usageMeter.ts 밖에 하나도 남지 않게 한다.
+    await refundCharge(session.user.id, charge, refundReasonPlain('LLM_FAILED')).catch((refundErr) => {
       console.error(`[api/ask/threads/${threadId}/messages] LLM 실패 환불 처리 중 오류`, refundErr)
     })
     return NextResponse.json(

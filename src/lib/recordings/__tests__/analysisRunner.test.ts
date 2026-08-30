@@ -28,7 +28,14 @@ jest.mock('@/lib/ai/schemaValidate', () => {
   return { runJsonAnalysis: jest.fn(), AnalysisSchemaError }
 })
 jest.mock('@/lib/recordings/derivatives', () => ({ regenerateRecordingDerivatives: jest.fn() }))
-jest.mock('@/lib/billing/usageMeter', () => ({ refundCharge: jest.fn() }))
+// `refundCharge`(부수효과)만 스텁하고 **나머지는 실제 구현을 그대로 쓴다** — task-025가
+// 환불 `reason` 상관키 생성을 `refundReasonFor`로 단일 출처화했기 때문이다. 여기서 포맷을
+// 흉내 낸 가짜를 넣으면 실제 포맷이 바뀌어도 이 테스트가 옛 포맷으로 계속 통과해, 단일
+// 출처화가 막으려던 드리프트를 테스트가 되살린다(`@/lib/db`는 위에서 이미 mock이라 안전).
+jest.mock('@/lib/billing/usageMeter', () => ({
+  ...jest.requireActual('@/lib/billing/usageMeter'),
+  refundCharge: jest.fn(),
+}))
 
 import { prisma } from '@/lib/db'
 import { runJsonAnalysis, AnalysisSchemaError } from '@/lib/ai/schemaValidate'
@@ -121,7 +128,10 @@ describe('runAnalysisJob', () => {
     await runAnalysisJob(params())
 
     expect(order).toEqual(['refund', 'persist'])
-    expect(refundCharge).toHaveBeenCalledWith('user-1', CHARGE, 'REFUND_LLM_FAILED')
+    // `:an-1` 접미사는 task-025의 멱등 상관키(orphanCleanup이 "이미 환불됨"을 식별하는 키).
+    // 이 테스트의 원 의도(환불이 FAILED 기록보다 **먼저** 일어난다)는 그대로 두고 대상
+    // 문자열만 새 계약에 맞춘다 — 정확 일치 단언도 유지한다.
+    expect(refundCharge).toHaveBeenCalledWith('user-1', CHARGE, 'REFUND_LLM_FAILED:an-1')
   })
 
   test('환불 자체가 실패해도 FAILED 기록은 계속된다(실패가 통째로 사라지지 않게)', async () => {

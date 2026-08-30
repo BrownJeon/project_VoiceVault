@@ -34,6 +34,11 @@ import ShareDialog from '@/components/analysis/ShareDialog'
 import MindMapTreeView, { type MindMapTreeNode } from '@/components/analysis/MindMapTreeView'
 import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
 
+/** 정체 안내에 쓰는 "N분" — 숫자를 손으로 적지 않고 임계에서 파생시킨다. `LLM_MAX_TIMEOUT_MS`가
+ *  바뀌면 임계와 문구가 함께 따라온다(라운드 C가 상수를 파생식으로 만든 것과 같은 이유).
+ *  서버가 저장하는 실패 사유 문구(`recordings/orphanCleanup.ts`)도 같은 식을 쓴다. */
+const ANALYSIS_STALL_MIN = Math.round(ANALYSIS_STALL_MS / 60_000)
+
 interface TemplateOption {
   id: string
   name: string
@@ -345,13 +350,19 @@ export default function AnalysisResultPanel({
                 <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
                   {a.template.name} — {formatElapsed(elapsedMs)}
                 </p>
-                {/* "다시 실행하세요"라고 말하지 않는다(§3-4): analyze 라우트의 중복 가드가
-                    RUNNING 행 존재만 보므로, 고아 RUNNING이 있는 템플릿은 재실행이 409로
-                    막힌다. 안내대로 눌러도 409만 만나게 된다. 고아 정리는 별도 라운드다. */}
+                {/* task-025로 전제가 바뀌어 문구를 갱신했다(사양 §5-1). 라운드 C가 "다시
+                    실행하세요"라고 말하지 못했던 이유는 가드가 RUNNING 행 **존재만** 보고
+                    409로 막았기 때문인데, 이제 가드와 상세 GET sweep이 시효 지난 RUNNING을
+                    마감하므로 재실행이 실제로 된다.
+
+                    이 카드는 정상 흐름에서 **최대 3초 깜빡임**이거나 sweep이 실패했을 때만
+                    보인다(§1-F: 임계를 넘긴 뒤 폴링 GET이 반드시 1회 더 도착해 거기서
+                    정리된다). 문구는 그 두 경우 **모두** 참이어야 해서, 이미 정리됐다고
+                    단정하지 않고 "누르면 정리된다"로 쓴다. */}
                 <p className="mt-1 text-xs text-amber-800 dark:text-amber-200">
-                  분석이 중단된 것으로 보입니다. 최대 실행 상한(20분)이 지나도 완료되지 않았습니다. 서버가
-                  재시작되면 진행 중이던 분석은 자동으로 복구되지 않습니다. 다른 템플릿으로는 새 분석을
-                  실행할 수 있습니다.
+                  분석이 중단된 것으로 보입니다. 최대 실행 상한({ANALYSIS_STALL_MIN}분)이 지나도 완료되지
+                  않았습니다. [다시 확인]을 누르거나 화면을 새로고침하면 이 분석이 실패로 정리되고, 같은
+                  템플릿으로 다시 분석을 실행할 수 있습니다.
                 </p>
               </div>
             )
@@ -372,7 +383,11 @@ export default function AnalysisResultPanel({
               </p>
               {elapsedMs > ANALYSIS_SLOW_NOTICE_MS && (
                 <p className="rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                  예상보다 오래 걸리고 있습니다. 결과 형식 오류로 재시도 중일 수 있습니다(최대 20분).
+                  {/* 문구는 §5-3 판정대로 **그대로 유지**한다 — 리터럴 "20"만 같은 출처
+                      (ANALYSIS_STALL_MS)에서 오게 바꿨다. 렌더 결과는 한 글자도 다르지 않다.
+                      표현식과 앞뒤 텍스트 사이에 줄바꿈을 넣지 말 것: JSX는 줄바꿈을 공백
+                      하나로 접어 "최대 20 분"이 되어 버린다. */}
+                  예상보다 오래 걸리고 있습니다. 결과 형식 오류로 재시도 중일 수 있습니다(최대 {ANALYSIS_STALL_MIN}분).
                 </p>
               )}
             </div>

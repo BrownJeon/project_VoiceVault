@@ -41,7 +41,15 @@ jest.mock('@/lib/ai/schemaValidate', () => {
   return { runJsonAnalysis: jest.fn(), AnalysisSchemaError }
 })
 jest.mock('@/lib/recordings/derivatives', () => ({ regenerateRecordingDerivatives: jest.fn() }))
-jest.mock('@/lib/billing/usageMeter', () => ({ checkAndCharge: jest.fn(), refundCharge: jest.fn() }))
+// 부수효과가 있는 둘(`checkAndCharge`·`refundCharge`)만 스텁하고 **나머지는 실제 구현**을
+// 쓴다 — task-025가 환불 `reason` 상관키를 `refundReasonFor`로 단일 출처화했으므로, 포맷을
+// 흉내 낸 가짜를 넣으면 실제 포맷이 바뀌어도 이 테스트가 옛 포맷으로 통과해 버린다
+// (`@/lib/db`는 위에서 이미 mock이라 requireActual이 실 DB를 잡지 않는다).
+jest.mock('@/lib/billing/usageMeter', () => ({
+  ...jest.requireActual('@/lib/billing/usageMeter'),
+  checkAndCharge: jest.fn(),
+  refundCharge: jest.fn(),
+}))
 // 실제 구현을 그대로 실행하되 반환 프라미스를 붙잡을 수 있게만 감싼다(스텁 아님).
 jest.mock('@/lib/recordings/analysisRunner', () => {
   const actual = jest.requireActual('@/lib/recordings/analysisRunner')
@@ -190,7 +198,10 @@ describe('POST /api/recordings/[id]/analyze — 비동기 실패 노출·환불'
     await backgroundJob()
 
     expect(refundCharge).toHaveBeenCalledTimes(1)
-    expect(refundCharge).toHaveBeenCalledWith('user-1', CHARGE, 'REFUND_LLM_FAILED')
+    // reason에 붙은 `:an-1`은 task-025의 **멱등 상관키**다 — 사후 고아 정리가 "이미 환불된
+    // 고아"를 식별하는 유일한 근거라 값이 정확히 이 포맷이어야 한다(접미사가 빠지면
+    // orphanCleanup의 조회가 못 찾아 이중 환불이 된다). 단언 강도는 그대로 정확 일치다.
+    expect(refundCharge).toHaveBeenCalledWith('user-1', CHARGE, 'REFUND_LLM_FAILED:an-1')
   })
 
   test('실패해도 상태는 TRANSCRIBED로 되돌아간다(ANALYZING에 갇히지 않는다)', async () => {

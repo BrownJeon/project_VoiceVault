@@ -20,14 +20,26 @@ jest.mock('@/lib/db', () => ({
   },
 }))
 jest.mock('@/lib/ai/promptBuilder', () => ({ buildAnalysisMessages: jest.fn(() => []), buildVars: jest.fn(() => ({})) }))
-jest.mock('@/lib/billing/usageMeter', () => ({ checkAndCharge: jest.fn(), refundCharge: jest.fn() }))
+// REV-025-1과 **같은 결함**이 이 파일에도 있었다(Reviewer 목록에는 없던 건). task-025로
+// 가드가 `finalizeOrphanAnalysis`를 부르게 됐고, 그 모듈은 `COST_TABLE`·`refundReasonFor`·
+// `orphanRefundReasonsFor`를 usageMeter에서 가져온다. 이 파일은 orphanCleanup을 mock하지
+// 않으므로 실 모듈이 로드되는데, 아래 팩토리가 그 세 심볼을 `undefined`로 가려 놓았다.
+// 지금 안 터지는 이유는 RUNNING 픽스처가 전부 **시효 안**이라 finalize가 실행되지 않기
+// 때문이다 — 고아 마감 경로 테스트가 추가되는 순간 터진다.
+jest.mock('@/lib/billing/usageMeter', () => ({
+  ...jest.requireActual('@/lib/billing/usageMeter'),
+  checkAndCharge: jest.fn(),
+  refundCharge: jest.fn(),
+}))
 jest.mock('@/lib/recordings/analysisRunner', () => ({ runAnalysisJob: jest.fn() }))
+jest.mock('@/lib/recordings/orphanCleanup', () => ({ finalizeOrphanAnalysis: jest.fn() }))
 
 import { NextRequest } from 'next/server'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { checkAndCharge } from '@/lib/billing/usageMeter'
 import { runAnalysisJob } from '@/lib/recordings/analysisRunner'
+import { finalizeOrphanAnalysis } from '@/lib/recordings/orphanCleanup'
 import { isAnalysisStale } from '@/lib/recordings/staleness'
 import { POST } from '../route'
 
@@ -118,7 +130,10 @@ describe('POST /api/recordings/[id]/analyze — 접수(202)와 중복 방지', (
   })
 
   test('R4 — 같은 recording+template 분석이 이미 RUNNING이면 409로 거절하고 과금하지 않는다', async () => {
-    ;(prisma.analysis.findFirst as jest.Mock).mockResolvedValue({ id: 'an-running' })
+    // `createdAt`은 task-025의 시효 판정에 쓰인다(가드가 select에 추가했다). **방금 만들어진**
+    // RUNNING이어야 이 테스트의 의도("살아 있는 분석이 있으니 409")가 성립한다 — 시효를 넘긴
+    // RUNNING은 이제 고아로 마감되고 통과하는 것이 정상이라 별개 케이스다.
+    ;(prisma.analysis.findFirst as jest.Mock).mockResolvedValue({ id: 'an-running', createdAt: new Date() })
 
     const res = await call()
     const body = (await res.json()) as { ok: boolean; error: string; analysisId: string }
@@ -137,7 +152,7 @@ describe('POST /api/recordings/[id]/analyze — 접수(202)와 중복 방지', (
     // 각각 매크로태스크 한 틱을 소비하면 A의 "조회 후 · 생성 전"에 B의 조회가 끼어든다.
     // (마이크로태스크만으로는 A가 통째로 먼저 끝나 버려 락 없이도 통과한다 — 뮤테이션 M2가
     //  살아남아서 알게 된 사실이다.)
-    const rows: { id: string; templateId: string; status: string }[] = []
+    const rows: { id: string; templateId: string; status: string; createdAt: Date }[] = []
     ;(prisma.analysis.findFirst as jest.Mock).mockImplementation(async () => {
       await tick()
       return rows.find((r) => r.templateId === 'tpl-1' && r.status === 'RUNNING') ?? null
@@ -148,7 +163,10 @@ describe('POST /api/recordings/[id]/analyze — 접수(202)와 중복 방지', (
     })
     let seq = 0
     ;(prisma.analysis.create as jest.Mock).mockImplementation(async ({ data }) => {
-      const row = { id: `an-${++seq}`, ...data }
+      // `createdAt`은 스키마의 `@default(now())` 몫이라 create 페이로드에 없다 — 실제 DB가
+      // 채워 주는 값을 mock도 채운다(task-025 가드가 이 필드로 시효를 잰다). 방금 생성된
+      // 행이므로 시효 안이고, 그래야 두 번째 요청이 409를 받는 이 테스트가 성립한다.
+      const row = { id: `an-${++seq}`, createdAt: new Date(), ...data }
       rows.push(row)
       return row
     })
@@ -174,6 +192,68 @@ describe('POST /api/recordings/[id]/analyze — 접수(202)와 중복 방지', (
     expect(res.status).toBe(402)
     expect(prisma.analysis.create).not.toHaveBeenCalled()
     expect(runAnalysisJob).not.toHaveBeenCalled()
+  })
+
+  test('§9-C: 시효 안(19분) RUNNING → 409 (음성 대조군, 기존 동작 회귀)', async () => {
+    // task-025 가드: ANALYSIS_STALL_MS(20분) 이내면 409 유지
+    const now = new Date()
+    const nineteenMinutesAgo = new Date(now.getTime() - 19 * 60 * 1000)
+    ;(prisma.analysis.findFirst as jest.Mock).mockResolvedValue({
+      id: 'an-running',
+      createdAt: nineteenMinutesAgo,
+    })
+
+    const res = await call()
+    const body = (await res.json()) as { ok: boolean; error: string }
+
+    expect(res.status).toBe(409)
+    expect(body.ok).toBe(false)
+    expect(body.error).toContain('이미 진행 중')
+    expect(checkAndCharge).not.toHaveBeenCalled()
+    expect(prisma.analysis.create).not.toHaveBeenCalled()
+  })
+
+  test('§9-C: 시효 초과(21분) RUNNING → finalize 후 통과 (신규: 고아 마감)', async () => {
+    // task-025 가드: ANALYSIS_STALL_MS(20분) 초과면 finalize로 고아 마감 후 통과
+    const now = new Date()
+    const twentyOneMinutesAgo = new Date(now.getTime() - 21 * 60 * 1000)
+
+    ;(prisma.analysis.findFirst as jest.Mock).mockResolvedValue({
+      id: 'an-orphan',
+      createdAt: twentyOneMinutesAgo,
+    })
+    ;(finalizeOrphanAnalysis as jest.Mock).mockResolvedValue('finalized')
+    ;(checkAndCharge as jest.Mock).mockResolvedValue({
+      allowed: true,
+      plan: 'OWNER',
+      action: 'LLM_ANALYZE',
+      cost: 0,
+      usageEventId: 'ue-2',
+    })
+    ;(prisma.analysis.create as jest.Mock).mockImplementation(async ({ data }) => ({
+      id: 'an-new',
+      createdAt: now,
+      ...data,
+    }))
+
+    const res = await call()
+    const body = (await res.json()) as { ok: boolean; analysis: { id: string; status: string } }
+
+    // 시효 초과 RUNNING은 finalize되고 새 RUNNING이 생성되어 통과
+    expect(res.status).toBe(202)
+    expect(body.ok).toBe(true)
+    expect(body.analysis.status).toBe('RUNNING')
+    expect(body.analysis.id).toBe('an-new')
+    // finalizeOrphanAnalysis가 호출됨 = 가드가 정상 작동
+    expect(finalizeOrphanAnalysis).toHaveBeenCalledWith({
+      analysisId: 'an-orphan',
+      recordingId: 'rec-1',
+      userId: 'user-1',
+    })
+    // 새 분석이 생성됨 = finalize 후 통과의 증거
+    expect(prisma.analysis.create).toHaveBeenCalledTimes(1)
+    expect(checkAndCharge).toHaveBeenCalledTimes(1)
+    expect(runAnalysisJob).toHaveBeenCalledTimes(1)
   })
 })
 

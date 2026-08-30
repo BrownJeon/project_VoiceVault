@@ -39,7 +39,7 @@ import { prisma } from '@/lib/db'
 import { LlmTimeoutError, type LlmMessage } from '@/lib/ai/llmClient'
 import { runJsonAnalysis, AnalysisSchemaError } from '@/lib/ai/schemaValidate'
 import { regenerateRecordingDerivatives } from '@/lib/recordings/derivatives'
-import { refundCharge, type ChargeSuccess } from '@/lib/billing/usageMeter'
+import { refundCharge, refundReasonFor, type ChargeSuccess } from '@/lib/billing/usageMeter'
 
 /** 스키마 위반 저장문의 첫 줄. 위반 목록만으로는 "무엇이 잘못된 상황인지"가 전달되지 않는다. */
 export const SCHEMA_FAILURE_HEADLINE =
@@ -107,7 +107,16 @@ export async function runAnalysisJob(p: AnalysisJobParams): Promise<void> {
     // 선차감분 환불(TOKEN plan만 실제로 원장에 되돌아간다 — usageMeter.ts `refundCharge` 참고).
     // **응답이 이미 나간 뒤라 이 줄이 유일한 환불 지점이다** — 여기서 빠지면 사용자 잔액이
     // 조용히 깎인 채 끝난다(task-022 R3).
-    await refundCharge(p.userId, p.charge, 'REFUND_LLM_FAILED').catch((refundErr) => {
+    //
+    // **`reason`에 analysisId를 붙이는 이유(task-025)**: 이 줄과 아래 기록 트랜잭션의
+    // **순서** 때문에 고아 RUNNING에는 두 상태가 공존한다 — 여기서 죽으면 "환불 안 됨",
+    // 여기는 성공하고 아래 트랜잭션만 실패하면 "이미 환불됨". 사후 정리(orphanCleanup)가
+    // 그 둘을 구분하지 못하면 후자를 이중 환불한다. `TokenLedgerEntry`에는 analysisId
+    // 연결이 없고 `reason`은 자유 문자열이라, 상관키를 여기 실어 스키마를 늘리지 않고
+    // 멱등 근거를 만든다. 문자열을 직접 만들지 않고 `refundReasonFor`를 거치는 것이
+    // 핵심이다 — 정리 쪽 조회(`orphanRefundReasonsFor`)가 **같은 함수로** 만들어지므로
+    // 포맷이 바뀌어도 양쪽이 함께 따라간다(usageMeter.ts "상관키 단일 출처" 절).
+    await refundCharge(p.userId, p.charge, refundReasonFor('LLM_FAILED', p.analysisId)).catch((refundErr) => {
       console.error(`[${p.ctx}] 분석 실패 환불 처리 중 오류 analysis=${p.analysisId}`, refundErr)
     })
 

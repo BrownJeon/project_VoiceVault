@@ -32,7 +32,13 @@ jest.mock('@/lib/whisper/pipeline', () => ({
   runTranscriptionPipeline: jest.fn(),
 }))
 
+// 부수효과가 있는 둘만 스텁하고 **나머지는 실제 구현**을 쓴다(REV-025-1). task-025로
+// 업로드 라우트가 환불 `reason`을 `refundReasonFor`로 만들게 되면서, 이 팩토리가 그 심볼을
+// `undefined`로 가리게 됐다 — 지금 안 터지는 이유는 이 파일이 파이프라인 **성공 경로만**
+// 시딩해 `.catch` 환불 경로를 한 번도 실행하지 않기 때문이라, 누군가 실패 경로 테스트를
+// 추가하는 순간 원인 불명의 TypeError로 터진다. `@/lib/db`는 위에서 이미 mock이다.
 jest.mock('@/lib/billing/usageMeter', () => ({
+  ...jest.requireActual('@/lib/billing/usageMeter'),
   checkAndCharge: jest.fn(),
   refundCharge: jest.fn(),
 }))

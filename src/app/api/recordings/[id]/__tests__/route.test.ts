@@ -19,6 +19,7 @@ jest.mock('@/lib/db', () => ({
 jest.mock('@/lib/storage', () => ({ getRecordingDir: jest.fn() }))
 jest.mock('@/lib/vault/noteBuilder', () => ({ removeRecordingNoteFile: jest.fn() }))
 jest.mock('@/lib/ai/kbSync', () => ({ deleteRecordingFromKb: jest.fn() }))
+jest.mock('@/lib/recordings/orphanCleanup', () => ({ sweepRecordingOrphans: jest.fn() }))
 
 import os from 'node:os'
 import path from 'node:path'
@@ -29,7 +30,8 @@ import { prisma } from '@/lib/db'
 import { getRecordingDir } from '@/lib/storage'
 import { removeRecordingNoteFile } from '@/lib/vault/noteBuilder'
 import { deleteRecordingFromKb } from '@/lib/ai/kbSync'
-import { DELETE } from '../route'
+import { sweepRecordingOrphans } from '@/lib/recordings/orphanCleanup'
+import { DELETE, GET } from '../route'
 
 const SESSION = { user: { id: 'user-1', email: 'owner@example.com', name: null, role: 'OWNER' } }
 
@@ -264,4 +266,93 @@ describe('DELETE /api/recordings/[id]', () => {
       expect(prisma.recording.deleteMany).toHaveBeenCalledWith({ where: { id: 'rec-1', userId: 'user-1' } })
     })
   })
+})
+
+describe('GET /api/recordings/[id] — §9-D sweep 경로', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(auth as jest.Mock).mockResolvedValue(SESSION)
+    ;(sweepRecordingOrphans as jest.Mock).mockResolvedValue(false)
+  })
+
+  function makeGetRequest(id = 'rec-1'): NextRequest {
+    return new NextRequest(`http://localhost/api/recordings/${id}`, { method: 'GET' })
+  }
+
+  function callGet(id = 'rec-1') {
+    return GET(makeGetRequest(id), { params: Promise.resolve({ id }) })
+  }
+
+  test('§9-D: 정상 경로(시효 안 RUNNING·완료 상태) → sweep 호출 후 추가 쿼리 없음', async () => {
+    const now = new Date()
+    const recording = {
+      id: 'rec-1',
+      userId: 'user-1',
+      title: 'test',
+      status: 'TRANSCRIBED',
+      durationSec: 120,
+      createdAt: now,
+      transcript: { createdAt: now, segments: [] },
+      analyses: [{ id: 'a-1', status: 'RUNNING', createdAt: now }], // 5분 전(시효 안)
+    }
+    ;(prisma.recording.findUnique as jest.Mock).mockResolvedValue(recording)
+    ;(sweepRecordingOrphans as jest.Mock).mockResolvedValue(false) // 변화 없음
+
+    const res = await callGet()
+    const body = (await res.json()) as { ok: boolean; recording: { status: string } }
+
+    expect(res.status).toBe(200)
+    expect(body.ok).toBe(true)
+    expect(sweepRecordingOrphans).toHaveBeenCalledTimes(1)
+    // sweep이 false를 반환 = 변화 없음 = 재조회 없음
+    expect(sweepRecordingOrphans).toHaveBeenCalledWith({
+      id: 'rec-1',
+      userId: 'user-1',
+      status: 'TRANSCRIBED',
+      durationSec: 120,
+      createdAt: recording.createdAt,
+      transcriptCreatedAt: recording.transcript.createdAt,
+      analyses: [{ id: 'a-1', status: 'RUNNING', createdAt: now }],
+    })
+  })
+
+  test('§9-D: 시효 초과 고아 발견 시 sweep이 true 반환 → 재조회 후 응답에 FAILED 반영', async () => {
+    const now = new Date()
+    const twentyOneMinutesAgo = new Date(now.getTime() - 21 * 60 * 1000)
+
+    // 첫 조회: 고아 RUNNING
+    const recordingBefore = {
+      id: 'rec-1',
+      userId: 'user-1',
+      title: 'test',
+      status: 'TRANSCRIBED',
+      durationSec: 120,
+      createdAt: twentyOneMinutesAgo,
+      transcript: { createdAt: twentyOneMinutesAgo, segments: [] },
+      analyses: [{ id: 'a-orphan', status: 'RUNNING', createdAt: twentyOneMinutesAgo }],
+    }
+
+    // 재조회: FAILED로 마감됨
+    const recordingAfter = {
+      ...recordingBefore,
+      analyses: [{ id: 'a-orphan', status: 'FAILED', createdAt: twentyOneMinutesAgo }],
+    }
+
+    ;(prisma.recording.findUnique as jest.Mock)
+      .mockResolvedValueOnce(recordingBefore) // 첫 조회
+      .mockResolvedValueOnce(recordingAfter)   // sweep 후 재조회
+
+    ;(sweepRecordingOrphans as jest.Mock).mockResolvedValue(true) // 변화 있음 = 재조회 필요
+
+    const res = await callGet()
+    const body = (await res.json()) as { ok: boolean; recording: { analyses: { status: string }[] } }
+
+    expect(res.status).toBe(200)
+    expect(body.ok).toBe(true)
+    // 응답에 FAILED가 반영됨
+    expect(body.recording.analyses[0].status).toBe('FAILED')
+    // findUnique가 2번 호출 = 초기 조회 + 재조회
+    expect(prisma.recording.findUnique).toHaveBeenCalledTimes(2)
+  })
+
 })

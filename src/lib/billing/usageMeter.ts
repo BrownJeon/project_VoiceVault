@@ -159,6 +159,64 @@ export async function checkAndCharge(userId: string, action: MeterAction, quanti
 }
 
 /**
+ * ── 환불 `reason` 상관키 — 단일 출처 (task-025) ───────────────────────────────
+ *
+ * `TokenLedgerEntry`에는 analysisId/recordingId 연결 컬럼이 없다. 그래서 사후 고아 정리가
+ * "이미 환불된 건"을 식별하려면 자유 문자열인 `reason`에 상관키를 실는 수밖에 없다
+ * (스키마 불변 원칙). 문제는 **쓰는 쪽과 찾는 쪽이 정확히 같은 문자열이어야** 한다는 것이다:
+ * 러너가 `REFUND_LLM_FAILED:<id>`를 남기고 정리가 `REFUND_LLM_FAILED_V2:<id>`를 찾으면
+ * 조회가 못 찾아 **이중 환불이 조용히 되살아난다 — 예외도 타입 오류도 나지 않는다.**
+ *
+ * 주석으로 "짝을 맞추라"고 적어 두는 것으로는 그 결합을 강제할 수 없어서(이 프로젝트가
+ * 반복해서 당한 형태다) 생성·조회를 **여기 한 곳에서만** 만든다. 접두어가 바뀌면 쓰는 쪽과
+ * 찾는 쪽이 함께 따라간다.
+ *
+ * 이 모듈에 둔 이유: 세 호출부가 이미 전부 `usageMeter`를 import하고 있어 새 의존 간선이
+ * 생기지 않고, `@/lib/db`를 import하는 서버 전용 모듈이라 클라이언트 번들에 실릴 수 없다
+ * (`orphanCleanup`에 두면 러너·업로드 라우트가 `whisper/pipeline`의 `node:child_process`를
+ *  전이로 끌어오게 된다).
+ */
+const REFUND_REASON_PREFIX = {
+  /** 분석 러너가 프로세스 안에서 실패를 잡아 환불할 때. */
+  LLM_FAILED: 'REFUND_LLM_FAILED',
+  /** 업로드 라우트가 파이프라인 실패를 잡아 환불할 때. */
+  STT_FAILED: 'REFUND_STT_FAILED',
+  /** 사후 정리가 고아 분석을 마감하며 환불할 때. */
+  ORPHAN_ANALYSIS: 'REFUND_ORPHAN_ANALYSIS',
+  /** 사후 정리가 고아 전사를 마감하며 환불할 때. */
+  ORPHAN_STT: 'REFUND_ORPHAN_STT',
+} as const
+
+export type RefundReasonKind = keyof typeof REFUND_REASON_PREFIX
+
+/** 상관키가 붙은 `reason` — 사후 정리 대상(비동기·고아 가능) 경로 전용. */
+export function refundReasonFor(kind: RefundReasonKind, correlationId: string): string {
+  return `${REFUND_REASON_PREFIX[kind]}:${correlationId}`
+}
+
+/**
+ * 상관키 **없는** `reason` — 요청 안에서 동기 완결되어 고아가 생길 수 없는 경로 전용
+ * (ask 라우트). 사후 정리가 찾지 않으므로 상관키가 필요 없다. 접두어만은 같은 출처에서
+ * 가져와, 이 파일 밖에 `REFUND_` 리터럴이 하나도 남지 않게 한다.
+ */
+export function refundReasonPlain(kind: RefundReasonKind): string {
+  return REFUND_REASON_PREFIX[kind]
+}
+
+/**
+ * 고아 정리가 "이미 환불됨"을 판정할 때 조회할 `reason` 목록. **러너/업로드가 남겼을 것과
+ * 정리가 남겼을 것 둘 다** 포함한다(§1-A의 두 상태 + 정리 자신의 재실행).
+ *
+ * 위 `refundReasonFor`로 만들기 때문에 쓰는 쪽과 찾는 쪽의 포맷이 **구조적으로** 같다 —
+ * 이 쌍을 깨려면 이 함수를 고쳐야 하고, 그러면 양쪽이 동시에 바뀐다.
+ */
+export function orphanRefundReasonsFor(scope: 'ANALYSIS' | 'STT', correlationId: string): string[] {
+  return scope === 'ANALYSIS'
+    ? [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_ANALYSIS', correlationId)]
+    : [refundReasonFor('STT_FAILED', correlationId), refundReasonFor('ORPHAN_STT', correlationId)]
+}
+
+/**
  * 선차감 후 액션이 실패했을 때 호출하는 보상 환불(analyst "선차감 + 실패 시 자동 환불").
  * `plan: 'TOKEN'`일 때만 실제로 원장에 되돌려준다 — OWNER는 애초에 costTokens=0이라
  * 되돌릴 게 없고, SUBSCRIPTION은 원장을 건드리지 않는 쿼터 방식이라 마찬가지로 no-op이다

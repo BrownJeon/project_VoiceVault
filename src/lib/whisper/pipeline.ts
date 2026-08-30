@@ -40,6 +40,32 @@ import {
 const CHUNK_SEC = TRANSCRIBE_CHUNK_SEC
 
 /**
+ * ffmpeg 두 단계의 spawn 상한 — 원래 `normalizeAndSplit` 안의 인라인 리터럴이었다.
+ *
+ * task-025가 export const로 승격했다: 고아 전사의 "결정적 상한"(`recordings/orphanCleanup.ts`
+ * `resolveTranscribeOrphanMs`)이 이 두 값 + 청크/화자분리 상한의 **합**이라, 여기 숫자가
+ * 바뀌었는데 정리 쪽이 옛 값을 더하고 있으면 아직 살아 있는 파이프라인을 고아로 오판해
+ * 마감·환불해 버린다. `TRANSCRIBE_CHUNK_SEC`를 progressStages로 올린 것과 같은 이유다
+ * (두 벌이 되는 순간 한쪽만 바뀐다). 값·동작은 승격 전과 동일하다.
+ */
+export const FFMPEG_NORMALIZE_TIMEOUT_MS = 20 * 60 * 1000
+export const FFMPEG_SPLIT_TIMEOUT_MS = 10 * 60 * 1000
+
+/**
+ * 허용하는 최대 녹음 길이(분) — analyst 확정 초기값, env로 오버라이드 가능.
+ *
+ * 쓰는 곳이 둘이고 **의미가 맞물려 있다**: 업로드 라우트의 거부 기준이면서, 동시에 길이를
+ * 모르는 고아 전사의 시효 폴백 "최악값"이다(`recordings/orphanCleanup.ts`
+ * `resolveTranscribeOrphanMs`). 두 곳에 리터럴로 복제돼 있으면 상한을 늘렸을 때 정리 쪽만
+ * 옛 값을 써서 **아직 살아 있는 긴 녹음의 전사를 고아로 오판해 마감·환불**할 수 있다.
+ * REV-025-3 — 이번 라운드가 환불 `reason` 상관키를 단일 출처로 묶은 것과 같은 이유다.
+ *
+ * 서버 전용 모듈에 두는 것이 중요하다: 클라이언트 번들에서는 `process.env.MAX_RECORDING_MIN`이
+ * 비어(NEXT_PUBLIC_ 접두어가 없으므로) 조용히 기본값으로 갈린다.
+ */
+export const MAX_RECORDING_MIN = Number(process.env.MAX_RECORDING_MIN) || 60
+
+/**
  * ── 세그먼트 영속화 트랜잭션 (task-019) ─────────────────────────────────────
  *
  * Prisma 콜백형 트랜잭션의 기본 상한 5000ms에 걸려 P2028로 죽던 자리다(35분 녹음이
@@ -122,13 +148,17 @@ async function normalizeAndSplit(inputPath: string, workDir: string): Promise<{ 
   const normPath = path.join(workDir, 'norm.wav')
   // ffmpeg 기본 wav 인코더는 pcm_s16le — whisper-service가 stdlib `wave` 모듈로 길이를
   // 재는 전제(analyst 스펙엔 명시 안 됐지만 코덱을 암묵 가정하지 않도록 명시).
-  await runProcess('ffmpeg', ['-y', '-i', inputPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', normPath], 20 * 60 * 1000)
+  await runProcess(
+    'ffmpeg',
+    ['-y', '-i', inputPath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', normPath],
+    FFMPEG_NORMALIZE_TIMEOUT_MS,
+  )
 
   const chunkPattern = path.join(workDir, 'chunk-%03d.wav')
   await runProcess(
     'ffmpeg',
     ['-y', '-i', normPath, '-f', 'segment', '-segment_time', String(CHUNK_SEC), '-c', 'copy', chunkPattern],
-    10 * 60 * 1000,
+    FFMPEG_SPLIT_TIMEOUT_MS,
   )
 
   const files = (await fs.readdir(workDir)).filter((f) => f.startsWith('chunk-') && f.endsWith('.wav')).sort()

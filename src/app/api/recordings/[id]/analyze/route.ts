@@ -24,7 +24,16 @@
  * 즉시 반환하면 같은 조합(recording+template)에 대해 버튼 연타·다중 탭으로 분석이 겹칠 수
  * 있다 — 겹치면 과금이 두 번 되고 `Recording.status`를 서로 덮어쓴다. 그래서 "RUNNING 조회 →
  * 선차감 → RUNNING 행 생성"을 `withUserLock('analyze:<recordingId>')`으로 묶어 한 번에 하나만
- * 통과시키고, 이미 RUNNING이면 **409**로 거절한다.
+ * 통과시키고, **시효(`ANALYSIS_STALL_MS`) 안의** RUNNING이면 **409**로 거절한다.
+ *
+ * ## 고아 RUNNING은 거절하지 않고 마감한다(task-025)
+ *
+ * 원래 이 가드는 RUNNING 행의 **존재만** 봤다. 그래서 분석 중 pm2가 재기동되면 그 행이
+ * 영원히 남아 **그 템플릿은 다시는 분석할 수 없었다** — 사용자에겐 버튼이 그냥 비활성으로
+ * 보이고 원인을 알 방법이 없는 영구 차단이었다. 분석의 최악 합법 실행시간이 예산에서
+ * 유도되는 **결정적 20분**이라(`progressStages.ANALYSIS_STALL_MS`), 그보다 오래된 RUNNING은
+ * 고아라고 단정할 수 있다. 이제 그런 행은 `finalizeOrphanAnalysis`로 마감(+환불)한 뒤
+ * 그대로 통과시킨다. 정리 계약 전체는 `lib/recordings/orphanCleanup.ts` 헤더 참고.
  *
  * **409(거절)를 고른 이유** — 기존 RUNNING 분석을 200으로 되돌려주는 선택지도 있었지만,
  * 그러면 "지금 시작됐다"는 잘못된 인상을 준다. 특히 사용자가 전사를 고친 **뒤** 다시 누른
@@ -43,6 +52,8 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { buildAnalysisMessages, buildVars, type JsonSchemaNode } from '@/lib/ai/promptBuilder'
 import { runAnalysisJob } from '@/lib/recordings/analysisRunner'
+import { finalizeOrphanAnalysis } from '@/lib/recordings/orphanCleanup'
+import { ANALYSIS_STALL_MS } from '@/lib/recordings/progressStages'
 import { withUserLock } from '@/lib/vault/userLock'
 import { checkAndCharge } from '@/lib/billing/usageMeter'
 import type { ChargeDenied, ChargeSuccess } from '@/lib/billing/usageMeter'
@@ -114,10 +125,33 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const outcome = await withUserLock<StartOutcome>(analyzeLockKey(recording.id), async () => {
     const running = await prisma.analysis.findFirst({
       where: { recordingId: recording.id, templateId: template.id, status: 'RUNNING' },
-      select: { id: true },
+      // `createdAt`은 시효 판정용으로 task-025가 추가했다 — 기존 쿼리에 필드 1개를 더
+      // 읽을 뿐이라 정상 경로의 **쿼리 수는 그대로 0 증가**다(사양 §7).
+      select: { id: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
     })
-    if (running) return { kind: 'duplicate', analysisId: running.id }
+    if (running) {
+      // 시효 안이면 살아 있을 가능성이 있으므로 기존대로 409로 거절한다(거절이라 과금 없음).
+      if (Date.now() - running.createdAt.getTime() <= ANALYSIS_STALL_MS) {
+        return { kind: 'duplicate', analysisId: running.id }
+      }
+      // 시효를 넘긴 RUNNING은 고아다(사양 §1 — 분석 상한이 결정적 20분이라 그 뒤에도
+      // RUNNING이면 남은 가능성은 프로세스 재기동·기록 트랜잭션 실패뿐이다). **409 영구
+      // 차단이 가드에서 태어났으므로 가드에서 죽인다** — 여기서 마감하고 그대로 통과시킨다.
+      // 이 자리는 `withUserLock(analyzeLockKey)` 임계구역 **안**이라 마감 → 선차감 → 새
+      // RUNNING 생성이 같은 recording의 다른 분석 시작과 직렬화된다.
+      //
+      // 반환값을 보지 않는 이유: `already-finalized`는 sweep이 한발 앞서 정리했다는 뜻이고,
+      // 어느 쪽이든 "이제 RUNNING이 아니다"라는 결론은 같다.
+      // throw는 일부러 전파한다(라우트 500) — 그 시점 DB가 앓고 있다는 뜻이라, 마감되지
+      // 않은 옛 RUNNING 옆에 새 RUNNING을 하나 더 만드는 어중간한 상태를 만들지 않는다.
+      // 다음 시도나 다음 폴링 sweep이 재시도한다.
+      await finalizeOrphanAnalysis({
+        analysisId: running.id,
+        recordingId: recording.id,
+        userId: session.user.id,
+      })
+    }
 
     // LLM 호출 전 선차감(task-010 analyst 산출물4). ajv 재시도(schemaValidate.ts 내부)는
     // runJsonAnalysis 한 번의 호출로 간주되므로 여기서 한 번만 청구한다 — 추가 차감 없음.

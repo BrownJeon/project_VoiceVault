@@ -4,44 +4,80 @@
  * `transcript.progressPct`를 읽는다 — TRANSCRIBING 단계엔 segments가 아직 없어(파이프라인
  * 마지막 트랜잭션에서만 생성) 폴링 페이로드가 가볍다.
  *
+ * 이 GET은 task-025부터 **고아 정리(lazy sweep) 지점**을 겸한다 — 시효를 넘긴 `RUNNING`
+ * 분석·`UPLOADED`/`TRANSCRIBING` 전사를 그 자리에서 마감(+환불)한다. 근거·계약은 아래
+ * GET 본문 주석과 `lib/recordings/orphanCleanup.ts` 헤더 참고.
+ *
  * DELETE /api/recordings/[id] — 녹음 본체 삭제(task-015 IMP-001). 파일 시스템·vault·
  * Qdrant까지 연쇄 정리한다. 상세 근거는 아래 DELETE 핸들러 주석 참고.
  */
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import type { Prisma } from '@prisma/client'
 import fs from 'node:fs/promises'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db'
 import { getRecordingDir } from '@/lib/storage'
 import { removeRecordingNoteFile } from '@/lib/vault/noteBuilder'
 import { deleteRecordingFromKb } from '@/lib/ai/kbSync'
+import { sweepRecordingOrphans } from '@/lib/recordings/orphanCleanup'
 
 export const dynamic = 'force-dynamic'
+
+/** GET 본조회와 sweep 후 재조회가 **반드시 같은 모양**이어야 한다 — 두 벌로 두면 정리가
+ *  일어난 응답에서만 필드가 빠져 화면이 조용히 달라진다. 한 곳에서만 정의한다. */
+const RECORDING_DETAIL_INCLUDE = {
+  speakers: { orderBy: { label: 'asc' } },
+  transcript: {
+    include: { segments: { orderBy: { seq: 'asc' } } },
+  },
+  // task-003 — 템플릿 분석 결과 표시 UI가 이전 분석 이력을 함께 보여준다.
+  analyses: {
+    include: { template: { select: { id: true, name: true, category: true } } },
+    orderBy: { createdAt: 'desc' },
+  },
+  // task-009 — 이미 생성된 마인드맵이 있으면 재생성 없이 바로 렌더링(MindMapPanel).
+  mindMaps: { orderBy: { createdAt: 'desc' } },
+} satisfies Prisma.RecordingInclude
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth()
   if (!session) return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
 
   const { id } = await params
-  const recording = await prisma.recording.findUnique({
-    where: { id },
-    include: {
-      speakers: { orderBy: { label: 'asc' } },
-      transcript: {
-        include: { segments: { orderBy: { seq: 'asc' } } },
-      },
-      // task-003 — 템플릿 분석 결과 표시 UI가 이전 분석 이력을 함께 보여준다.
-      analyses: {
-        include: { template: { select: { id: true, name: true, category: true } } },
-        orderBy: { createdAt: 'desc' },
-      },
-      // task-009 — 이미 생성된 마인드맵이 있으면 재생성 없이 바로 렌더링(MindMapPanel).
-      mindMaps: { orderBy: { createdAt: 'desc' } },
-    },
-  })
+  let recording = await prisma.recording.findUnique({ where: { id }, include: RECORDING_DETAIL_INCLUDE })
 
   if (!recording || recording.userId !== session.user.id) {
     return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
+  }
+
+  // ── 고아 정리(lazy sweep, task-025) ──────────────────────────────────────────
+  // **이 폴링 GET이 정리 지점인 이유**(사양 §1-F): 다음 폴링 예약 여부는 응답을 처리한
+  // 뒤에야 결정되므로, 정체 임계를 넘긴 뒤 반드시 폴링 GET이 1회 더 여기 도착한다. 그
+  // GET에서 정리하면 응답에 이미 FAILED가 실려, 사용자는 정체 카드를 (3초 이내 깜빡임을
+  // 빼면) 보지 않고 곧장 실패 사유와 되살아난 [분석 실행] 버튼을 본다. 폴링이 멈춘 뒤에는
+  // [다시 확인]·새로고침의 GET이 같은 역할을 한다.
+  //
+  // **정상 경로 추가 쿼리 0**: 판정은 위에서 이미 읽은 스냅샷만으로 한다. 쓰기·재조회는
+  // 고아를 실제로 발견했을 때만 일어나고, 그 빈도는 재기동 사건 단위다.
+  // `sweepRecordingOrphans`는 계약상 throw하지 않는다 — 정리 실패가 폴링 화면 전체를
+  // 에러로 덮으면 안 되기 때문이다(orphanCleanup.ts 헤더).
+  const swept = await sweepRecordingOrphans({
+    id: recording.id,
+    userId: recording.userId,
+    status: recording.status,
+    durationSec: recording.durationSec,
+    createdAt: recording.createdAt,
+    transcriptCreatedAt: recording.transcript?.createdAt ?? null,
+    analyses: recording.analyses.map((a) => ({ id: a.id, status: a.status, createdAt: a.createdAt })),
+  })
+  if (swept) {
+    // 재조회가 실패하면 원본을 그대로 응답한다 — 정리는 이미 커밋됐으므로 다음 폴링(3초)이
+    // 새 상태를 본다. 여기서 500을 내면 정리에 성공하고도 화면을 죽이는 셈이다.
+    const refreshed = await prisma.recording
+      .findUnique({ where: { id }, include: RECORDING_DETAIL_INCLUDE })
+      .catch(() => null)
+    if (refreshed) recording = refreshed
   }
 
   // `now` — 이 응답을 만든 **서버 기준 시각**(task-023 라운드 C, 사양 §2-3).
