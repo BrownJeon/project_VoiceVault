@@ -35,14 +35,6 @@ tags:
 
 > 권장 착수 순서: **A-1 → A-3 → A-2+D-1 → A-4**, B-1은 사용자 협조 대기이므로 **병행**한다.
 
-- **★ A-1 고아 `RUNNING` × 409 가드 — 재분석이 영구히 막힌다** 🔴
-  분석 중 pm2 재기동 → `Analysis`가 `RUNNING`으로 영원히 남음 → 중복 가드가 RUNNING 존재만 보므로
-  **그 템플릿은 다시는 분석 불가**(버튼이 그냥 비활성으로 보임). 라운드 C는 **표시만** 했고
-  빠져나갈 길이 없어 "다시 실행하세요"라고 안내조차 하지 않는다. 해법: ①STALL 초과 RUNNING을 FAILED로
-  마감하는 정리 배치, 또는 ②가드가 시효 지난 RUNNING을 차단 근거에서 제외(분석 상한이 결정적 20분이라
-  이중과금 위험 없음). **`TRANSCRIBING` 고아도 같은 구조 — 함께 처리**
-  → [[task-024-post-023-backlog]] A-1 · [[task-023-roundC-progress-spec]] §3-4
-
 - **★ A-3 자동복구 등록부에 VoiceVault 미등록** 🟠
   **실측 확인(08-29)**: `HOME-SERVER_CONFIG/servers/linux/autostart/projects.json`에 6개만 있고
   VoiceVault가 없다. `pm2 dump`에는 있어 `resurrect`로는 뜨지만 **5분 순찰·헬스체크 대상이 아니다.**
@@ -74,12 +66,17 @@ tags:
 
 ## Doing
 
-- **task-025 고아 `RUNNING` 정리 (백로그 A-1)** — Analyst 사양 확정([[task-025-cleanup-spec]]),
-  Leader 판정 3건 완료, Developer 구현 중 → [[task-025-orphan-running-cleanup]]
+_(없음)_
 
 ## Review
 
 ## Done
+
+- **task-025 고아 `RUNNING` 정리 (백로그 A-1)** — 분석 중 재기동 시 그 템플릿이 **영구히 재분석 불가**하던
+  결함 해소. 가드 내 시효 마감 + 상세 GET lazy sweep(cron·부팅 훅·신규 엔드포인트 0, 정상 경로 추가 쿼리 0).
+  이중 환불은 CAS+상관키+단일 트랜잭션 3겹으로 차단(원장 0행인 지금이 `reason` 포맷 전환의 유일한 창).
+  전사 고아도 함께 처리. Analyst→Developer→Reviewer(조건부→완전PASS)→QA(**보류→PASS**).
+  배포 `2dcae68`, jest **102스위트 1276통과** → [[task-025-orphan-running-cleanup]]
 
 - **task-023 라운드 D(항목 1 프로필·결제 표기·데이터 내보내기/삭제)** — 사용자가 잘린 요구를
   「서버 저장 유지 + 내보내기 제공」으로 확정. `/profile` 신설, **스키마 변경 0**, 동기 스트리밍
