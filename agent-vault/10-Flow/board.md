@@ -35,13 +35,6 @@ tags:
 
 > 권장 착수 순서: **A-1 → A-3 → A-2+D-1 → A-4**, B-1은 사용자 협조 대기이므로 **병행**한다.
 
-- **★ A-3 자동복구 등록부에 VoiceVault 미등록** 🟠
-  **실측 확인(08-29)**: `HOME-SERVER_CONFIG/servers/linux/autostart/projects.json`에 6개만 있고
-  VoiceVault가 없다. `pm2 dump`에는 있어 `resurrect`로는 뜨지만 **5분 순찰·헬스체크 대상이 아니다.**
-  이 워크스페이스가 **네 번 겪은 "pm2 online인데 무응답" 사고의 유일한 사각지대.**
-  `health_path`는 `/`가 307이라 `/login` 등으로 확정 필요. `voicevault-whisper`는 모델 로딩 지연
-  오탐 주의 → [[task-024-post-023-backlog]] A-3
-
 - **★ A-2 `/profile`「영구 삭제」 200 경로 검증** 🔴 (+ **D-1** 선독 순서 뮤테이션 재작성을 **함께**)
   프로덕션에 **성공 경로를 아무도 실행해 본 적 없는 파괴적 버튼**이 있다. 사용자에게 "누르지 않기"로
   안내된 상태. **전용 테스트 계정**에 녹음·분석·벡터·vault를 심고 200 경로를 돌려 DB·파일·**Qdrant**가
@@ -71,6 +64,12 @@ _(없음)_
 ## Review
 
 ## Done
+
+- **백로그 A-3 자동복구 등록부 등록 (HOME-SERVER 소관, 2026-08-31)** — `voicevault`(3008,`/login`)·
+  `voicevault-whisper`(8090,`/health`)를 `projects.json`에 추가해 5분 순찰·헬스체크 대상에 포함.
+  **등록 전까지 VoiceVault만 등록부 밖이라 "pm2 online인데 무응답" 사고를 못 잡는 유일한 사각지대였다.**
+  whisper 콜드스타트 6초 실측으로 재기동 루프 위험 배제, **음성 대조군**(포트를 닫힌 값으로 변조한
+  사본)으로 워치독이 실제로 잡는 것까지 확인. 변경 근거는 autostart README 변경 이력에 기록
 
 - **task-025 고아 `RUNNING` 정리 (백로그 A-1)** — 분석 중 재기동 시 그 템플릿이 **영구히 재분석 불가**하던
   결함 해소. 가드 내 시효 마감 + 상세 GET lazy sweep(cron·부팅 훅·신규 엔드포인트 0, 정상 경로 추가 쿼리 0).
