@@ -41,12 +41,14 @@ import { assertSafeIdSegment, slugFile } from '@/lib/vault/slug'
 import { maskEmail } from '@/lib/auth/oauth/users'
 import { buildAnalysisMarkdown, buildExportFilename } from '@/lib/export/analysisExport'
 import {
+  EXPORT_VAULT_DIR,
   MAX_EXPORT_AUDIO_BYTES,
   buildKnowledgeSourceMarkdown,
   buildManifest,
   buildProfileJson,
   buildTranscriptMarkdown,
-  exportRootName,
+  exportDownloadStem,
+  exportZipRoot,
 } from '@/lib/export/profileExport'
 
 export const runtime = 'nodejs'
@@ -175,7 +177,22 @@ export async function GET(req: NextRequest) {
   const vaultFiles = await collectVaultFiles(getVaultRoot(userId))
 
   const now = new Date()
-  const root = exportRootName(now)
+
+  // ⚠️ **두 값은 서로 다르고, 절대 서로를 대신 쓰면 안 된다**(task-026 R1).
+  //
+  //   `zipRoot`     ZIP **안**의 최상위 — `users/<userId>`. 서버 레이아웃과 같은 이름이라
+  //                 여러 계정 ZIP을 같은 폴더에 풀어도 섞이지 않는다.
+  //   `downloadStem` 내려받는 **파일**의 이름 — `voicevault-export-YYYYMMDD-HHmm`.
+  //
+  // task-026 이전에는 하나(`exportRootName`)가 둘을 겸했고, 그래서 최상위 폴더에 있던
+  // 타임스탬프가 "여러 번 받았을 때 덮어쓰기를 막는" 역할을 했다. 최상위가 계정별 고정
+  // 이름으로 바뀐 지금, 그 보호는 **파일명 쪽에만 남는다** — `buildExportFilename`에
+  // `zipRoot`를 넘기면(슬래시가 `_`로 치환돼 `users_<userId>.zip`이 된다) 매번 같은 이름이
+  // 되어 Downloads 폴더에서 조용히 덮어쓰인다. 그래서 인자를 바꿔치기해도 타입 오류가
+  // 나지 않는 이 지점을 테스트로 고정해 뒀다(export/__tests__/route.test.ts).
+  const zipRoot = exportZipRoot(userId)
+  const downloadStem = exportDownloadStem(now)
+
   const zip = new yazl.ZipFile()
 
   zip.addBuffer(
@@ -195,7 +212,7 @@ export async function GET(req: NextRequest) {
         includesAudio: includeAudio,
       }),
     ),
-    `${root}/manifest.json`,
+    `${zipRoot}/manifest.json`,
   )
 
   zip.addBuffer(
@@ -209,7 +226,7 @@ export async function GET(req: NextRequest) {
         shareLogs,
       }),
     ),
-    `${root}/profile.json`,
+    `${zipRoot}/profile.json`,
   )
 
   zip.addBuffer(
@@ -227,14 +244,14 @@ export async function GET(req: NextRequest) {
         })),
       })),
     ),
-    `${root}/qa-threads.json`,
+    `${zipRoot}/qa-threads.json`,
   )
 
   const audioByRecording = new Map(audioFiles.map((a) => [a.recordingId, a]))
 
   for (const rec of recordings) {
     // vault 노트 파일명과 같은 규칙(사양 §3-2) — 사람이 읽을 수 있는 제목 + 충돌 없는 id.
-    const dir = `${root}/recordings/${slugFile(rec.title)}-${assertSafeIdSegment(rec.id, 'recordingId')}`
+    const dir = `${zipRoot}/recordings/${slugFile(rec.title)}-${assertSafeIdSegment(rec.id, 'recordingId')}`
     const segments = rec.transcript?.segments ?? []
 
     zip.addBuffer(
@@ -347,12 +364,13 @@ export async function GET(req: NextRequest) {
           content: src.content,
         }),
       ),
-      `${root}/knowledge-sources/${slugFile(src.title)}-${assertSafeIdSegment(src.id, 'knowledgeSourceId')}.md`,
+      `${zipRoot}/knowledge-sources/${slugFile(src.title)}-${assertSafeIdSegment(src.id, 'knowledgeSourceId')}.md`,
     )
   }
 
+  // 디렉터리 이름은 서버의 `users/<userId>/knowledge-vault/`와 같다(task-026 R1 — 예전 `vault/`).
   for (const file of vaultFiles) {
-    zip.addFile(file.abs, `${root}/vault/${file.rel}`)
+    zip.addFile(file.abs, `${zipRoot}/${EXPORT_VAULT_DIR}/${file.rel}`)
   }
 
   zip.end()
@@ -367,7 +385,7 @@ export async function GET(req: NextRequest) {
     nodeStream.destroy()
   })
 
-  const { asciiFallback, utf8Encoded } = buildExportFilename(root, 'zip')
+  const { asciiFallback, utf8Encoded } = buildExportFilename(downloadStem, 'zip')
 
   return new Response(Readable.toWeb(nodeStream) as unknown as ReadableStream<Uint8Array>, {
     status: 200,

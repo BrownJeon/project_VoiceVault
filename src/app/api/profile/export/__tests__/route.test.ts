@@ -9,6 +9,31 @@
  */
 
 jest.mock('@/lib/auth', () => ({ auth: jest.fn() }))
+
+// task-026 R1 — 실제 GET 핸들러를 돌려 ZIP 엔트리 경로를 관측하기 위한 대역들.
+// `yazl`은 파일을 만들지 않고 **엔트리 경로만 기록**한다(부수효과 0).
+jest.mock('yazl', () => {
+  // jest.mock 팩토리는 호이스팅되므로 상위 스코프의 import를 참조할 수 없다 — 여기서만 require를 쓴다.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Readable } = require('node:stream')
+  const captured: { entries: string[] } = { entries: [] }
+  class FakeZipFile {
+    outputStream = new Readable({ read() { this.push(null) } })
+    addBuffer(_buf: Buffer, entryPath: string) { captured.entries.push(entryPath) }
+    addFile(_abs: string, entryPath: string) { captured.entries.push(entryPath) }
+    end() {}
+  }
+  const mod = {
+    ZipFile: FakeZipFile,
+    __captured: () => captured,
+    __reset: () => { captured.entries = [] },
+  }
+  return { __esModule: true, default: mod, ...mod }
+})
+
+// 라이브 데이터 루트에 닿지 않도록 경로 계산 지점을 가로챈다(테스트가 os.tmpdir()로 돌린다).
+jest.mock('@/lib/vault/paths', () => ({ getVaultRoot: jest.fn() }))
+jest.mock('@/lib/storage', () => ({ getOriginalPath: jest.fn(() => '/nonexistent/original.m4a') }))
 jest.mock('@/lib/db', () => ({
   prisma: {
     user: { findUnique: jest.fn() },
@@ -23,8 +48,22 @@ jest.mock('@/lib/db', () => ({
   },
 }))
 
+import os from 'node:os'
+import nodeFs from 'node:fs'
+import nodePath from 'node:path'
+import { NextRequest } from 'next/server'
+import yazl from 'yazl'
 import { auth } from '@/lib/auth'
+import { prisma } from '@/lib/db'
+import { getVaultRoot } from '@/lib/vault/paths'
 import { MAX_EXPORT_AUDIO_BYTES } from '@/lib/export/profileExport'
+import { GET } from '../route'
+
+/** mock 팩토리로 갈아끼운 함수를 jest.Mock으로 다루기 위한 좁히기(런타임 동작은 없다). */
+const asMock = (fn: unknown) => fn as jest.Mock
+
+/** `jest.mock('yazl')` 팩토리가 노출한 관측용 훅 — `@types/yazl`에는 없는 확장이다. */
+const yazlProbe = yazl as unknown as { __captured(): { entries: string[] }; __reset(): void }
 
 // GET route import을 위해서는 파일시스템 관련 모든 호출이 mock되어야 한다.
 // 여기서는 용량 가드 로직을 별도로 테스트하는 방식으로 진행한다.
@@ -111,5 +150,116 @@ describe('용량 가드 — 로직 검증', () => {
     expect(oversized).toBeGreaterThan(MAX_EXPORT_AUDIO_BYTES)
 
     // route.ts는 413을 반환해야 함
+  })
+})
+
+
+/**
+ * ─── task-026 R1 회귀 ───────────────────────────────────────────────────────
+ *
+ * 위 블록들과 달리 **실제 GET 핸들러를 실행해 ZIP 엔트리 경로와 Content-Disposition을
+ * 관측한다.** 이 라운드가 바꾼 것이 전부 "문자열 경로"라서, 라우트를 돌리지 않으면
+ * `users/<userId>/` 계층도 `knowledge-vault` 개명도 무엇도 고정되지 않기 때문이다.
+ *
+ * 부수효과 0: `yazl`은 엔트리 경로만 수집하는 대역으로 교체하고, DB·storage는 mock,
+ * 파일시스템은 **`os.tmpdir()` 아래 임시 vault**만 만들어 읽는다(라이브 데이터 루트에
+ * 접근하지 않는다 — `@/lib/vault/paths`를 mock해 루트를 그 임시 경로로 돌린다).
+ */
+describe('GET /api/profile/export — ZIP 레이아웃 (task-026 R1)', () => {
+  let tmpVaultRoot: string
+
+  const USER = { email: 'test@example.com', name: 'Test User', role: 'MEMBER', plan: null, createdAt: new Date('2026-01-01T00:00:00Z') }
+
+  const RECORDING = {
+    id: 'rec-1',
+    title: '주간 회의',
+    status: 'DONE',
+    durationSec: 60,
+    notebookId: null,
+    topic: null,
+    purpose: null,
+    issues: null,
+    storagePath: '',
+    createdAt: new Date('2026-01-02T00:00:00Z'),
+    tags: [],
+    speakers: [],
+    transcript: null,
+    analyses: [],
+    mindMaps: [],
+  }
+
+  async function runGet(userId: string) {
+    asMock(auth).mockResolvedValue({ user: { id: userId, email: USER.email } })
+    asMock(getVaultRoot).mockReturnValue(tmpVaultRoot)
+    asMock(prisma.user.findUnique).mockResolvedValue(USER)
+    asMock(prisma.recording.findMany).mockResolvedValue([RECORDING])
+    asMock(prisma.knowledgeSource.findMany).mockResolvedValue([])
+    asMock(prisma.notebook.findMany).mockResolvedValue([])
+    asMock(prisma.tag.findMany).mockResolvedValue([])
+    asMock(prisma.smartCollection.findMany).mockResolvedValue([])
+    asMock(prisma.template.findMany).mockResolvedValue([])
+    asMock(prisma.qaThread.findMany).mockResolvedValue([])
+    asMock(prisma.shareLog.findMany).mockResolvedValue([])
+
+    const res = await GET(new NextRequest('http://localhost:3008/api/profile/export'))
+    return { res, entries: yazlProbe.__captured().entries }
+  }
+
+  beforeAll(() => {
+    // 라이브 데이터 루트(`files/voicevault`)가 아니라 임시 디렉터리에만 쓴다.
+    tmpVaultRoot = nodeFs.mkdtempSync(nodePath.join(os.tmpdir(), 'vv-export-'))
+    nodeFs.mkdirSync(nodePath.join(tmpVaultRoot, '_Inbox'), { recursive: true })
+    nodeFs.writeFileSync(nodePath.join(tmpVaultRoot, '_Inbox', 'note.md'), '# note\n', 'utf8')
+  })
+
+  afterAll(() => {
+    if (tmpVaultRoot && tmpVaultRoot.startsWith(os.tmpdir())) {
+      nodeFs.rmSync(tmpVaultRoot, { recursive: true, force: true })
+    }
+  })
+
+  beforeEach(() => {
+    yazlProbe.__reset()
+  })
+
+  test('모든 엔트리가 `users/<userId>/` 아래에 놓인다', async () => {
+    const { entries } = await runGet('user-1')
+
+    expect(entries.length).toBeGreaterThan(0)
+    for (const entry of entries) {
+      expect(entry.startsWith('users/user-1/')).toBe(true)
+    }
+    expect(entries).toEqual(expect.arrayContaining([
+      'users/user-1/manifest.json',
+      'users/user-1/profile.json',
+      'users/user-1/qa-threads.json',
+    ]))
+    expect(entries.some((e) => e.startsWith('users/user-1/recordings/'))).toBe(true)
+  })
+
+  test('userId가 다르면 최상위도 다르다 — 두 계정 ZIP을 같은 폴더에 풀어도 섞이지 않는다', async () => {
+    const a = { entries: [...(await runGet('user-1')).entries] }
+    yazlProbe.__reset()
+    const b = await runGet('user-2')
+
+    expect(a.entries.every((e) => e.startsWith('users/user-1/'))).toBe(true)
+    expect(b.entries.every((e) => e.startsWith('users/user-2/'))).toBe(true)
+    expect(a.entries).not.toEqual(b.entries)
+  })
+
+  test('vault 노트는 서버와 같은 `knowledge-vault/`에 들어간다 (구 `vault/` 아님)', async () => {
+    const { entries } = await runGet('user-1')
+
+    expect(entries).toContain('users/user-1/knowledge-vault/_Inbox/note.md')
+    expect(entries.some((e) => e.startsWith('users/user-1/vault/'))).toBe(false)
+  })
+
+  test('덮어쓰기 방지: 다운로드 파일명에 날짜·시각이 남아 있다 (zipRoot가 새지 않는다)', async () => {
+    const { res } = await runGet('user-1')
+
+    const disposition = res.headers.get('content-disposition') ?? ''
+    expect(disposition).toMatch(/filename="voicevault-export-\d{8}-\d{4}\.zip"/)
+    // zipRoot가 파일명 자리로 새면 `users_user-1.zip`이 된다 — 그러면 매번 같은 이름이다.
+    expect(disposition).not.toContain('users_user-1')
   })
 })

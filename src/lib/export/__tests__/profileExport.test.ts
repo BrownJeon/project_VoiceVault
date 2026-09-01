@@ -10,9 +10,12 @@ import {
   buildTranscriptMarkdown,
   subscriptionStateLabel,
   formatBytes,
-  exportRootName,
+  exportDownloadStem,
+  exportZipRoot,
+  EXPORT_VAULT_DIR,
   type ExportTranscriptInput,
 } from '../profileExport'
+import { buildExportFilename } from '../analysisExport'
 
 describe('profileExport — 순수 함수', () => {
   describe('T1 — buildTranscriptMarkdown', () => {
@@ -181,18 +184,75 @@ describe('profileExport — 순수 함수', () => {
     })
   })
 
-  describe('exportRootName — ZIP 최상위 폴더명 (YYYYMMDD-HHmm)', () => {
+  // task-026 R1로 `exportRootName` → `exportDownloadStem` 개명(ZIP 최상위 폴더명이 아니라
+  // 다운로드 **파일명**의 stem이 됐다). 검증 의도·단언은 그대로 두고 이름만 갱신했다.
+  describe('exportDownloadStem — 다운로드 파일명 stem (YYYYMMDD-HHmm)', () => {
     test('2026-08-29T15:30 → "voicevault-export-20260829-1530"', () => {
       const now = new Date('2026-08-29T15:30:00+09:00') // KST
-      const name = exportRootName(now)
+      const name = exportDownloadStem(now)
       expect(name).toBe('voicevault-export-20260829-1530')
     })
 
     test('결과는 항상 ASCII [a-z0-9-]만 포함 (파일명·헤더 안전)', () => {
       const now = new Date()
-      const name = exportRootName(now)
+      const name = exportDownloadStem(now)
       expect(name).toMatch(/^voicevault-export-\d{8}-\d{4}$/)
       expect(/^[a-z0-9-]+$/.test(name)).toBe(true)
+    })
+  })
+
+  // ── task-026 R1 ───────────────────────────────────────────────────────────
+  describe('exportZipRoot — ZIP 내부 최상위 (users/<userId>)', () => {
+    test('서버 레이아웃과 같은 `users/<userId>` 형태', () => {
+      expect(exportZipRoot('cmtapzra80000w175bboprajx')).toBe('users/cmtapzra80000w175bboprajx')
+    })
+
+    test('userId가 다르면 최상위도 다르다 — 같은 폴더에 풀어도 섞이지 않는 근거', () => {
+      const a = exportZipRoot('user-aaa')
+      const b = exportZipRoot('user-bbb')
+      expect(a).not.toBe(b)
+      expect(a.startsWith('users/')).toBe(true)
+      expect(b.startsWith('users/')).toBe(true)
+    })
+
+    test.each([
+      ['경로 탈출', '../../etc'],
+      ['경로 구분자', 'a/b'],
+      ['빈 문자열', ''],
+      ['상대 세그먼트', '..'],
+      ['공백', 'user 1'],
+      ['65자 초과', 'a'.repeat(65)],
+    ])('안전하지 않은 userId(%s)는 조용히 통과하지 않고 예외로 막는다', (_label, bad) => {
+      expect(() => exportZipRoot(bad)).toThrow()
+    })
+  })
+
+  describe('EXPORT_VAULT_DIR — 서버와 같은 디렉터리 이름', () => {
+    test("`knowledge-vault` (구 `vault`가 아니다)", () => {
+      expect(EXPORT_VAULT_DIR).toBe('knowledge-vault')
+    })
+  })
+
+  describe('덮어쓰기 방지 — ZIP 최상위가 계정별 고정 이름이 된 뒤 남은 유일한 장치', () => {
+    test('다운로드 파일명에는 날짜·시각이 들어간다', () => {
+      const now = new Date('2026-09-01T09:05:00+09:00')
+      const { asciiFallback, utf8Encoded } = buildExportFilename(exportDownloadStem(now), 'zip')
+      expect(asciiFallback).toBe('voicevault-export-20260901-0905.zip')
+      expect(utf8Encoded).toBe('voicevault-export-20260901-0905.zip')
+    })
+
+    test('시각이 다르면 파일명도 다르다 — 두 번 받아도 Downloads에서 덮어쓰지 않는다', () => {
+      const first = buildExportFilename(exportDownloadStem(new Date('2026-09-01T09:05:00+09:00')), 'zip')
+      const second = buildExportFilename(exportDownloadStem(new Date('2026-09-01T09:06:00+09:00')), 'zip')
+      expect(first.asciiFallback).not.toBe(second.asciiFallback)
+    })
+
+    test('zipRoot를 파일명으로 잘못 쓰면 날짜를 잃는다 — 두 값을 바꿔치기하면 안 되는 이유', () => {
+      // 이 단언은 "이렇게 하라"가 아니라 **왜 route.ts가 두 값을 분리해 들고 있는지**를
+      // 고정한다. 슬래시가 `_`로 치환돼 매번 같은 이름이 되고, 덮어쓰기 방지가 사라진다.
+      const { asciiFallback } = buildExportFilename(exportZipRoot('user-aaa'), 'zip')
+      expect(asciiFallback).toBe('users_user-aaa.zip')
+      expect(asciiFallback).not.toMatch(/\d{8}-\d{4}/)
     })
   })
 })

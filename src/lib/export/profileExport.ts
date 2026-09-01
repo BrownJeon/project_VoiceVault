@@ -9,6 +9,7 @@
  * "재사용(수정 금지)" 목록). 이 파일이 자체 포맷을 들고 있으면 vault 노트와 내보내기가
  * 서로 다른 시각 표기를 갖게 된다.
  */
+import { assertSafePathSegment } from '@/lib/dataPaths'
 import { formatDurationClock, formatKstFrontmatterDatetime, formatSegmentTime } from '@/lib/vault/kstDate'
 
 /**
@@ -22,16 +23,47 @@ import { formatDurationClock, formatKstFrontmatterDatetime, formatSegmentTime } 
 export const MAX_EXPORT_AUDIO_BYTES = 3.5 * 1024 * 1024 * 1024
 
 /**
- * ZIP 최상위 폴더명 — `voicevault-export-YYYYMMDD-HHmm`(KST).
+ * **다운로드 파일명의 stem** — `voicevault-export-YYYYMMDD-HHmm`(KST). `.zip`은
+ * `buildExportFilename`이 붙인다.
  *
  * `formatKstFrontmatterDatetime`(`YYYY-MM-DDTHH:mm`)에서 구분자만 걷어내 파생시킨다.
  * KST 변환 로직을 여기서 다시 쓰지 않기 위한 것 — 두 벌이 되면 한쪽만 고쳐지는 날이 온다.
  * 결과는 항상 ASCII `[a-z0-9-]`뿐이라 파일명·헤더 어디에 넣어도 안전하다.
+ *
+ * ⚠️ **task-026 R1 이전에는 이 값이 ZIP 최상위 폴더명까지 겸했다**(이름도 `exportRootName`
+ * 이었다). 최상위가 `users/<userId>/`(→ `exportZipRoot`)로 바뀌면서 두 용도가 갈라졌고,
+ * **여러 번 내려받았을 때 덮어쓰기를 막는 장치는 이제 이 파일명 하나에만 남는다.**
+ * 그래서 이름을 "root"에서 "download stem"으로 바꿨다 — 한쪽 이름을 그대로 둔 채
+ * `buildExportFilename(zipRoot, 'zip')`로 잘못 이어붙이면 파일명이 날짜를 잃고
+ * `users_<userId>.zip`(슬래시가 `_`로 치환된다)이 되어 매번 같은 이름으로 덮어쓴다.
  */
-export function exportRootName(now: Date): string {
+export function exportDownloadStem(now: Date): string {
   const [date, time] = formatKstFrontmatterDatetime(now).split('T')
   return `voicevault-export-${date.replace(/-/g, '')}-${time.replace(':', '')}`
 }
+
+/**
+ * ZIP **내부** 최상위 경로 — `users/<userId>`(task-026 R1).
+ *
+ * 서버 실제 레이아웃(`files/voicevault/users/<userId>/`, `dataPaths.USERS_ROOT`)과 같은
+ * 이름을 쓴다. 목적은 두 가지다: ① 여러 계정의 ZIP을 같은 폴더에 풀어도 서로 섞이지 않는다
+ * ② 서버와 로컬 사본의 폴더 구조를 눈으로 대조할 수 있다.
+ *
+ * `userId`는 ZIP 엔트리 경로 구성요소가 되므로 `dataPaths`의 단일 규칙으로 검증한다
+ * (`[A-Za-z0-9_-]{1,64}`). 검증 없이 넣으면 `..`가 섞인 값이 압축 해제 도구에 따라
+ * ZIP 밖으로 쓰이는 zip-slip이 된다 — 값의 출처가 세션이라 현재 도달 불가하지만,
+ * 파일시스템 경로와 같은 fail-closed 규칙을 여기에도 둔다.
+ */
+export function exportZipRoot(userId: string): string {
+  return `users/${assertSafePathSegment(userId, 'userId')}`
+}
+
+/**
+ * ZIP 안에서 Obsidian 노트가 들어가는 디렉터리 이름. 서버의
+ * `users/<userId>/knowledge-vault/`와 **같은 이름**이어야 한다(task-026 R1 — 예전에는
+ * `vault/`였다). 라우트와 테스트가 이 상수를 공유해 이름이 두 벌로 갈라지지 않게 한다.
+ */
+export const EXPORT_VAULT_DIR = 'knowledge-vault'
 
 /**
  * 사람이 읽는 용량 표기 — §7 「음성 원본 포함 (약 {size})」에 들어간다.

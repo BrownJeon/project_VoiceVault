@@ -18,6 +18,19 @@
  * 같은 이유로 내비게이션 응답의 상태코드를 JS가 읽을 수 없다. 다만 이 화면은 서버에서 이미
  * 음성 원본 stat 합계를 받아오므로, 가드를 넘는 것이 **미리** 확정된 경우에 한해 §7의 413
  * 문구를 그대로 보여주고 '음성 원본 포함'을 잠근다(추측이 아니라 실측값 기반 판정).
+ *
+ * ## 「보관 위치」는 설정이 아니라 안내다 (task-026 R2)
+ *
+ * 사용자 요구는 "서버 보관 / 로컬 보관을 고를 수 있게"였지만, **고르게 만들 수 없다**:
+ * 전사·AI 분석이 서버 자원을 쓰므로 서버 보관은 회피 불가고, 웹앱은 Android Chrome에
+ * `showDirectoryPicker()`가 없어 휴대폰 폴더를 지정할 수도 없다. 여기에 라디오/토글과
+ * `User` 컬럼을 두면 "설정했는데 아무 일도 안 일어나는" 상태가 된다. 그래서 **저장되는
+ * 상태를 하나도 만들지 않고**, 두 방식을 나란히 설명한 뒤 로컬 보관 쪽 카드가 바로 아래
+ * 내려받기 동선으로 이어지게 했다.
+ *
+ * 문구에서 **자동 저장·자동 동기화로 오해될 여지를 먼저 제거**한다(수동 내려받기라는 점,
+ * 앱이 저장 위치를 지정할 수 없다는 점, 내려받아도 서버 데이터는 남는다는 점). 로컬 보관을
+ * 실제보다 강하게 적으면 사용자가 "이제 서버엔 없겠지"로 읽는다 — 그게 가장 위험한 오해다.
  */
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -40,11 +53,13 @@ export interface DataCounts {
 }
 
 export default function DataPanel({
+  userId,
   counts,
   audioSizeLabel,
   audioTooLarge,
   runningCount,
 }: {
+  userId: string
   counts: DataCounts
   audioSizeLabel: string
   audioTooLarge: boolean
@@ -89,13 +104,47 @@ export default function DataPanel({
     <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
       <h2 className="text-sm font-semibold text-fg">내 데이터</h2>
 
-      <div className="flex flex-col gap-2">
-        <p className="text-sm text-fg">내 데이터는 모두 서버에 보관됩니다.</p>
-        <ul className="flex flex-col gap-1 text-sm text-fg-muted">
-          {STORAGE_LOCATIONS.map((line) => (
-            <li key={line}>· {line}</li>
-          ))}
-        </ul>
+      <div className="flex flex-col gap-3">
+        <h3 className="text-sm font-medium text-fg">보관 위치</h3>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-4">
+            <p className="text-sm font-medium text-fg">서버 보관 (기본)</p>
+            <p className="text-sm text-fg-muted">내 데이터는 모두 서버에 보관됩니다.</p>
+            <ul className="flex flex-col gap-1 text-sm text-fg-muted">
+              {STORAGE_LOCATIONS.map((line) => (
+                <li key={line}>· {line}</li>
+              ))}
+            </ul>
+            <p className="text-sm text-fg-muted">
+              전사와 AI 분석이 서버에서 실행되기 때문에 서버 보관은 끌 수 없습니다.
+            </p>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-4">
+            <p className="text-sm font-medium text-fg">로컬 보관 (직접 내려받기)</p>
+            <p className="text-sm text-fg-muted">
+              아래에서 ZIP 파일을 내려받아 내 기기나 원하는 저장소에 직접 보관합니다. 압축을 풀면 서버와 같은
+              계정별 구조가 나오므로, 여러 계정의 내보내기를 같은 폴더에 풀어도 서로 섞이지 않습니다.
+            </p>
+            <code className="w-full overflow-x-auto whitespace-pre rounded border border-border bg-surface px-2 py-1 text-xs text-fg-muted">
+              users/{userId}/
+            </code>
+            <p className="text-sm text-fg-muted">
+              자동 저장이 아니라 <strong className="font-medium">직접 내려받는 방식</strong>입니다. 내려받은 그
+              시점의 사본이 만들어질 뿐, 이후 서버에서 바뀐 내용은 반영되지 않습니다.
+            </p>
+            <p className="text-sm text-fg-muted">
+              웹앱은 휴대폰이나 PC의 폴더를 지정하거나 자동으로 동기화할 수 없습니다. 파일이 어디에 저장될지는
+              브라우저·기기의 다운로드 설정이 정합니다.
+            </p>
+            <p className="text-sm text-fg-muted">
+              내려받아도 서버의 데이터는 그대로 남습니다 — 서버 보관을 대신하는 것이 아니라 사본을 하나 더 두는
+              것입니다.
+            </p>
+          </div>
+        </div>
+
         <p className="text-sm text-fg-muted">아래에서 언제든지 내 데이터를 파일로 내려받거나 삭제할 수 있습니다.</p>
         <p className="text-sm text-fg-muted">
           녹음 {counts.recordings}개 · 지식 소스 {counts.knowledgeSources}개 · 노트북 {counts.notebooks}개 · 태그{' '}
@@ -104,6 +153,7 @@ export default function DataPanel({
       </div>
 
       <div className="flex flex-col gap-2 border-t border-border pt-4">
+        <h3 className="text-sm font-medium text-fg">내려받기</h3>
         <label className={`${TOUCH_TARGET} w-fit cursor-pointer justify-start gap-2 text-sm text-fg-muted`}>
           <input
             type="checkbox"
@@ -132,6 +182,13 @@ export default function DataPanel({
         <p className="text-sm text-fg-muted">
           데이터 양에 따라 다운로드에 몇 분이 걸릴 수 있습니다. 다운로드가 시작되면 이 화면을 벗어나도 계속
           진행됩니다.
+        </p>
+        {/* 최상위가 계정별 고정 이름(`users/<userId>/`)이 되면서, 여러 번 받았을 때 서로를
+            덮어쓰지 않게 하는 장치는 파일명의 날짜·시각뿐이다(route.ts `downloadStem`).
+            사용자가 그걸 알아야 압축 해제 시 무엇이 합쳐지는지 예측할 수 있다. */}
+        <p className="text-sm text-fg-muted">
+          파일 이름에는 내려받은 날짜·시각이 들어갑니다(<code className="text-xs">voicevault-export-날짜-시각.zip</code>).
+          압축을 풀 때 같은 계정의 이전 사본 위에 풀면 더 최신 내용으로 덮어써집니다.
         </p>
       </div>
 

@@ -217,6 +217,7 @@ export default async function ProfilePage() {
       </Section>
 
       <DataPanel
+        userId={user.id}
         counts={{
           recordings: recordingCount,
           knowledgeSources: knowledgeSourceCount,
