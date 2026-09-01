@@ -19,18 +19,20 @@
  * 음성 원본 stat 합계를 받아오므로, 가드를 넘는 것이 **미리** 확정된 경우에 한해 §7의 413
  * 문구를 그대로 보여주고 '음성 원본 포함'을 잠근다(추측이 아니라 실측값 기반 판정).
  *
- * ## 「보관 위치」는 설정이 아니라 안내다 (task-026 R2)
+ * ## 「보관 위치」는 서버 보관 사실만 적는다 (task-026 R2 → 2026-09-01 사용자 지시)
  *
- * 사용자 요구는 "서버 보관 / 로컬 보관을 고를 수 있게"였지만, **고르게 만들 수 없다**:
+ * 원래 요구는 "서버 보관 / 로컬 보관을 고를 수 있게"였으나 **고르게 만들 수 없다**:
  * 전사·AI 분석이 서버 자원을 쓰므로 서버 보관은 회피 불가고, 웹앱은 Android Chrome에
- * `showDirectoryPicker()`가 없어 휴대폰 폴더를 지정할 수도 없다. 여기에 라디오/토글과
- * `User` 컬럼을 두면 "설정했는데 아무 일도 안 일어나는" 상태가 된다. 그래서 **저장되는
- * 상태를 하나도 만들지 않고**, 두 방식을 나란히 설명한 뒤 로컬 보관 쪽 카드가 바로 아래
- * 내려받기 동선으로 이어지게 했다.
+ * `showDirectoryPicker()`가 없어 휴대폰 폴더를 지정할 수도 없다. 라디오/토글과 `User`
+ * 컬럼을 두면 "설정했는데 아무 일도 안 일어나는" 상태가 된다.
  *
- * 문구에서 **자동 저장·자동 동기화로 오해될 여지를 먼저 제거**한다(수동 내려받기라는 점,
- * 앱이 저장 위치를 지정할 수 없다는 점, 내려받아도 서버 데이터는 남는다는 점). 로컬 보관을
- * 실제보다 강하게 적으면 사용자가 "이제 서버엔 없겠지"로 읽는다 — 그게 가장 위험한 오해다.
+ * 그래서 task-026은 저장 상태 없이 두 방식을 나란히 설명하는 카드로 만들었는데, 사용자가
+ * 실기기에서 보고 **"선택할 수 있는 게 아니지?"**라고 지적했다. 맞는 지적이다 — 고를 수
+ * 없는 것을 선택지처럼 나란히 두면 그 자체가 오해를 만든다. 지시에 따라 「로컬 보관」
+ * 카드를 제거하고 **서버에 보관된다는 사실만** 남겼다.
+ *
+ * 내려받기 기능 자체는 그대로 둔다 — 보관 위치의 선택지가 아니라 **사본을 받는 별개
+ * 기능**이며, 아래 「내려받기」 블록이 그 자리를 갖는다. 여기서 다시 설명하지 않는다.
  */
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
@@ -53,13 +55,11 @@ export interface DataCounts {
 }
 
 export default function DataPanel({
-  userId,
   counts,
   audioSizeLabel,
   audioTooLarge,
   runningCount,
 }: {
-  userId: string
   counts: DataCounts
   audioSizeLabel: string
   audioTooLarge: boolean
@@ -107,42 +107,16 @@ export default function DataPanel({
       <div className="flex flex-col gap-3">
         <h3 className="text-sm font-medium text-fg">보관 위치</h3>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-4">
-            <p className="text-sm font-medium text-fg">서버 보관 (기본)</p>
-            <p className="text-sm text-fg-muted">내 데이터는 모두 서버에 보관됩니다.</p>
-            <ul className="flex flex-col gap-1 text-sm text-fg-muted">
-              {STORAGE_LOCATIONS.map((line) => (
-                <li key={line}>· {line}</li>
-              ))}
-            </ul>
-            <p className="text-sm text-fg-muted">
-              전사와 AI 분석이 서버에서 실행되기 때문에 서버 보관은 끌 수 없습니다.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-4">
-            <p className="text-sm font-medium text-fg">로컬 보관 (직접 내려받기)</p>
-            <p className="text-sm text-fg-muted">
-              아래에서 ZIP 파일을 내려받아 내 기기나 원하는 저장소에 직접 보관합니다. 압축을 풀면 서버와 같은
-              계정별 구조가 나오므로, 여러 계정의 내보내기를 같은 폴더에 풀어도 서로 섞이지 않습니다.
-            </p>
-            <code className="w-full overflow-x-auto whitespace-pre rounded border border-border bg-surface px-2 py-1 text-xs text-fg-muted">
-              users/{userId}/
-            </code>
-            <p className="text-sm text-fg-muted">
-              자동 저장이 아니라 <strong className="font-medium">직접 내려받는 방식</strong>입니다. 내려받은 그
-              시점의 사본이 만들어질 뿐, 이후 서버에서 바뀐 내용은 반영되지 않습니다.
-            </p>
-            <p className="text-sm text-fg-muted">
-              웹앱은 휴대폰이나 PC의 폴더를 지정하거나 자동으로 동기화할 수 없습니다. 파일이 어디에 저장될지는
-              브라우저·기기의 다운로드 설정이 정합니다.
-            </p>
-            <p className="text-sm text-fg-muted">
-              내려받아도 서버의 데이터는 그대로 남습니다 — 서버 보관을 대신하는 것이 아니라 사본을 하나 더 두는
-              것입니다.
-            </p>
-          </div>
+        <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted p-4">
+          <p className="text-sm text-fg-muted">내 데이터는 모두 서버에 보관됩니다.</p>
+          <ul className="flex flex-col gap-1 text-sm text-fg-muted">
+            {STORAGE_LOCATIONS.map((line) => (
+              <li key={line}>· {line}</li>
+            ))}
+          </ul>
+          <p className="text-sm text-fg-muted">
+            전사와 AI 분석이 서버에서 실행되기 때문에 서버 보관은 끌 수 없습니다.
+          </p>
         </div>
 
         <p className="text-sm text-fg-muted">아래에서 언제든지 내 데이터를 파일로 내려받거나 삭제할 수 있습니다.</p>
