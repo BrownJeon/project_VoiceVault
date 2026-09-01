@@ -58,7 +58,7 @@ DB/OAuth가 없던 지난 세션들은 로그인 후 흐름을 한 번도 실제
 
 - **실 PG(포트원) 연동**: [[task-010-phase9-billing-structure]] 참고, 별도 라운드.
 - **npm audit 기존 취약점 4건**(ajv ReDoS moderate 1, prisma 전이의존 deepmerge-ts high 3) — 검토 필요.
-- **자동 복구 등록부**(`HOME-SERVER_CONFIG/servers/linux/autostart/projects.json`)에 VoiceVault 미등록 — 재부팅 시 자동 기동 안 됨(운영 안정화 시 추가 검토).
+- ~~자동 복구 등록부에 VoiceVault 미등록~~ → **2026-08-31 해소**(백로그 A-3). `voicevault`(3008,`/login`)·`voicevault-whisper`(8090,`/health`) 등록, 실제 cron 틱에서 검사 확인. 음성 대조군으로 워치독이 실제로 잡는 것까지 검증. 근거는 autostart README 변경 이력.
 - **HOME-SERVER_CONFIG 저장소-실서버 드리프트**: career/thinker/odinue vhost가 실서버엔 있지만 저장소 사본엔 없음(이번 조사 중 발견, VoiceVault 작업 범위 밖이라 미조치).
 
 ## 남은 이슈(블로킹 아님, 추적) — 상세는 각 task 파일
