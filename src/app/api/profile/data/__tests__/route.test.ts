@@ -231,16 +231,60 @@ describe('DELETE /api/profile/data', () => {
       expect(recordingIdx).toBeLessThan(templateIdx)
     })
 
-    test.skip('★ 뮤테이션 1: 선독 순서 — segments가 있는 상태로 호출되어야 함', async () => {
-      // SKIPPED: jest.mock 팩토리의 클로저와 beforeEach 리셋 시점 불일치
-      // mockState가 jest.mock(호이스팅)에서 캡처되는 시점과 beforeEach가 리셋하는 시점이
-      // 다르거나, jest.clearAllMocks()가 구현을 완전히 리셋하지 않는 것으로 보임.
-      // 정상 라우트에서도 recordingsDeleted가 true로 유지되어 mock이 [] 반환.
-      //
-      // 위험: 선독(先讀) 순서 의존성이 **테스트로 고정되지 않음**.
-      //      실제 DB에서는 CASCADE 후 segments가 빈 배열이므로 선독이 없으면
-      //      Ask 검색에 삭제된 내용이 영구히 남지만, jest mock으로는 재현 불가.
-      //      → 통합 테스트(E2E) 또는 Prisma 클라이언트 기반 재작성 필요.
+    test('★ 뮤테이션 1: 선독 순서 — recording.findMany < recording.deleteMany', async () => {
+      // 호출 순서 검증: jest mock의 invocationCallOrder 사용
+      // 계약: 선독(先讀)이 deleteMany보다 먼저 일어난다
+      // 이유: Qdrant 청크 근거(segments)를 CASCADE 전에 읽어야 Ask 검색 일관성 유지
+
+      ;(prisma.recording.findMany as jest.Mock).mockResolvedValue([
+        { id: 'rec-1', transcript: { segments: [{ seq: 1, startSec: 0, endSec: 10 }] } },
+      ])
+      ;(prisma.knowledgeSource.findMany as jest.Mock).mockResolvedValue([])
+      ;(prisma.recording.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
+      ;(prisma.knowledgeSource.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.template.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.tag.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.notebook.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.smartCollection.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.qaThread.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+
+      await DELETE(makeRequest({ confirm: '전체삭제' }))
+
+      // findMany의 호출 순서 인덱스 < deleteMany의 호출 순서 인덱스
+      const findManyOrder = (prisma.recording.findMany as jest.Mock).mock.invocationCallOrder[0]
+      const deleteManyOrder = (prisma.recording.deleteMany as jest.Mock).mock.invocationCallOrder[0]
+
+      expect(findManyOrder).toBeLessThan(deleteManyOrder)
+      // deleteRecordingFromKb가 segments와 함께 호출됐는지 확인
+      expect(deleteRecordingFromKb).toHaveBeenCalledWith('rec-1', expect.arrayContaining([
+        expect.objectContaining({ seq: 1, startSec: 0, endSec: 10 }),
+      ]))
+    })
+
+    test('★ 뮤테이션 1b: 선독 순서 — knowledgeSource.findMany < knowledgeSource.deleteMany', async () => {
+      // 같은 계약: KnowledgeSource도 선독이 필요함
+
+      ;(prisma.recording.findMany as jest.Mock).mockResolvedValue([])
+      ;(prisma.knowledgeSource.findMany as jest.Mock).mockResolvedValue([
+        { id: 'ks-1', content: 'test knowledge source content' },
+      ])
+      ;(prisma.recording.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.knowledgeSource.deleteMany as jest.Mock).mockResolvedValue({ count: 1 })
+      ;(prisma.template.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.tag.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.notebook.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.smartCollection.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+      ;(prisma.qaThread.deleteMany as jest.Mock).mockResolvedValue({ count: 0 })
+
+      await DELETE(makeRequest({ confirm: '전체삭제' }))
+
+      // findMany의 호출 순서 < deleteMany의 호출 순서
+      const findManyOrder = (prisma.knowledgeSource.findMany as jest.Mock).mock.invocationCallOrder[0]
+      const deleteManyOrder = (prisma.knowledgeSource.deleteMany as jest.Mock).mock.invocationCallOrder[0]
+
+      expect(findManyOrder).toBeLessThan(deleteManyOrder)
+      // deleteKnowledgeSourceFromKb가 content와 함께 호출됐는지 확인
+      expect(deleteKnowledgeSourceFromKb).toHaveBeenCalledWith('ks-1', 'test knowledge source content')
     })
 
     test('★ 뮤테이션 2: template 삭제 순서 — Recording 먼저 지워야 Analysis.templateId Restrict 통과', async () => {
