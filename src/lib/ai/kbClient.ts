@@ -1,6 +1,6 @@
 /**
- * home-m4-api KB(RAG, Qdrant) 클라이언트 — `/v1/kb/{collection}/{upsert,search,items/{id}}`.
- * VoiceVault 전체에서 이 3개 엔드포인트를 부르는 유일한 경로다(developer.md "외부 API는
+ * home-m4-api KB(RAG, Qdrant) 클라이언트 — `/v1/kb/{collection}/{upsert,search,items/{id},stats}`.
+ * VoiceVault 전체에서 이 4개 엔드포인트를 부르는 유일한 경로다(developer.md "외부 API는
  * 반드시 전용 클라이언트 모듈 경유"). 요청/응답 스키마는 `HOME-SERVER_CONFIG/docs/
  * ai-api-integration.md` §4-3과 home-m4-api 실제 구현(`app/routes/kb.py`, `app/kb.py`)을
  * 직접 대조해 확정했다:
@@ -9,6 +9,8 @@
  *   - search: `POST /v1/kb/{coll}/search` body `{query, top_k?, filter?}`
  *     (`query` 1~4000자, top_k 1~50) → `{hits:[{id, score, text, metadata}]}`
  *   - delete item: `DELETE /v1/kb/{coll}/items/{point_id}` → `{ok, deleted}`
+ *   - stats: `GET /v1/kb/{coll}/stats` → `{name, model, dim, points_count, vectors_count, status}`
+ *     (컬렉션 부재 시 404 — 재색인 preflight용, task-027)
  *
  * ⚠️ 이 모듈은 `/v1/kb/{coll}/search`만 직접 호출한다 — `llmClient.ts`가 이미 명시한
  * `/v1/chat`의 `kb_collections` 자동주입(scope 우회 허점, `assert_collection_scope()`를
@@ -60,6 +62,26 @@ export interface KbSearchOptions {
   timeoutMs?: number
 }
 
+/** home-m4-api KB 엔드포인트가 non-2xx를 돌려줬을 때 던지는 오류. 메시지 포맷은 이전
+ *  `new Error(...)` 시절과 완전히 동일하게 유지하되(기존 로그·catch 문자열 비교 호환),
+ *  **HTTP 상태 코드를 구조화된 필드로 노출**한다 — 재색인 스크립트(`kbReindex.ts`)가
+ *  "컬렉션 자체가 없다(404)"와 "그 밖의 장애(401/502/네트워크)"를 구분해 각각 다른
+ *  안내로 끝내야 하는데(task-027 R4), 메시지 정규식으로 상태 코드를 다시 뽑아내는 것은
+ *  포맷이 바뀌는 순간 조용히 오작동하기 때문이다. */
+export class KbHttpError extends Error {
+  readonly status: number
+  readonly path: string
+  readonly body: string
+
+  constructor(path: string, status: number, body: string) {
+    super(`home-m4-api KB ${path} HTTP ${status}: ${body}`)
+    this.name = 'KbHttpError'
+    this.status = status
+    this.path = path
+    this.body = body
+  }
+}
+
 function readBase(): string {
   const base = process.env.AI_API_BASE?.trim()
   if (!base) throw new Error('AI_API_BASE environment variable is not set')
@@ -88,7 +110,7 @@ async function kbFetch<T>(path: string, init: RequestInit, timeoutMs: number): P
 
     if (!res.ok) {
       const body = await res.text().catch(() => '')
-      throw new Error(`home-m4-api KB ${path} HTTP ${res.status}: ${body.slice(0, 300)}`)
+      throw new KbHttpError(path, res.status, body.slice(0, 300))
     }
 
     return (await res.json()) as T
@@ -133,6 +155,30 @@ export async function kbDeleteItem(collection: string, pointId: string, timeoutM
   await kbFetch<{ ok: boolean; deleted: string }>(
     `/v1/kb/${encodeURIComponent(collection)}/items/${encodeURIComponent(pointId)}`,
     { method: 'DELETE' },
+    timeoutMs,
+  )
+}
+
+export interface KbCollectionStats {
+  name?: string
+  model?: string
+  dim?: number
+  points_count: number | null
+  vectors_count: number | null
+  status: string
+}
+
+/** `GET /v1/kb/{coll}/stats` — 컬렉션 메타 + 현재 point 수. **재색인 스크립트의 사전
+ *  점검(preflight) 전용**이다(task-027 R4).
+ *
+ *  왜 `search`가 아니라 `stats`인가: 둘 다 컬렉션이 없으면 404(`app/kb.py`
+ *  `collection_stats`/`search`의 `LookupError` → `app/routes/kb.py` 404)를 주지만,
+ *  `search`는 질의 문자열을 bge-m3로 임베딩해야 해서 공유 서버(M4)에 불필요한 CPU
+ *  비용을 지운다. `stats`는 Qdrant 메타 조회 한 번뿐이다. 쓰기도 하지 않는다. */
+export async function kbCollectionStats(collection: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<KbCollectionStats> {
+  return kbFetch<KbCollectionStats>(
+    `/v1/kb/${encodeURIComponent(collection)}/stats`,
+    { method: 'GET' },
     timeoutMs,
   )
 }
