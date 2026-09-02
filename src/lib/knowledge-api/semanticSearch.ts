@@ -168,7 +168,7 @@ export async function runSemanticLeg(
       err instanceof Error && err.name === 'AbortError' ? 'SEMANTIC_TIMEOUT' : 'SEMANTIC_UPSTREAM_ERROR'
     const elapsedMs = Date.now() - startedAt
     // 질의문 `q`는 개인 데이터라 로그에 남기지 않는다.
-    console.error(`[knowledge/search] semantic leg ${reason} elapsed=${elapsedMs}ms keyId=${key.id}`, err)
+    console.error(`[knowledge/search] semantic leg ${reason} elapsed=${elapsedMs}ms actor=${key.id}`, err)
     return { status: 'failed', reason, elapsedMs }
   }
 }

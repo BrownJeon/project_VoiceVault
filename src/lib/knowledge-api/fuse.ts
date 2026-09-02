@@ -146,15 +146,22 @@ export function rrfFuse(
 /**
  * 응답 `snippet` 결정 — keyword 레그에 걸린 항목은 **기존과 완전히 동일하게** 질의어 주변
  * 스니펫을 만들고(하위호환), semantic 레그에서만 온 항목은 최고 점수 청크의 앞부분을 쓴다.
+ *
+ * `highlightTokens`(선택, task-029 §4-5)는 하이라이트 대상 토큰 목록을 직접 지정한다.
+ * 기본값이 `[q]`라 **기존 호출부(`/v1/knowledge/search`)의 동작은 바이트 단위로 불변**이다.
+ * 화면 「검색」 메뉴(`/api/search`)는 `preprocessQuery`가 만든 전처리 토큰을 넘겨 기존
+ * 하이라이트 품질(공백으로 나뉜 다중 토큰 매치)을 그대로 유지한다.
  */
 export function pickSnippet(
   item: { matchedBy: readonly Leg[]; text: string | null | undefined },
   q: string,
   semanticEntry?: SemanticSourceEntry,
+  highlightTokens?: readonly string[],
 ): string | null {
-  if (item.matchedBy.includes('keyword')) return buildSnippet(item.text, [q])
+  const tokens = highlightTokens ? [...highlightTokens] : [q]
+  if (item.matchedBy.includes('keyword')) return buildSnippet(item.text, tokens)
   const first = semanticEntry?.matches[0]
-  if (!first) return buildSnippet(item.text, [q])
+  if (!first) return buildSnippet(item.text, tokens)
   const body = clampText(first.text, SEMANTIC_SNIPPET_MAX_CHARS).replace(/\s+/g, ' ').trim()
   return body.length > 0 ? body : null
 }
