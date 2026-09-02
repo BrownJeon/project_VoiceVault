@@ -33,6 +33,10 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# CLAUDE.md가 `.env.example` → `.env` 복사를 설치 절차로 지시하는데 위 `.env*`에 걸려
+# 한 번도 커밋된 적이 없었다 — 클론에 파일이 없어 절차 자체가 성립하지 않았다(2026-09-02).
+# gitignore는 인라인 주석을 지원하지 않는다: 패턴 줄에 주석을 붙이면 패턴의 일부가 된다.
+!.env.example
 
 # DB 프로비저닝 스크립트 — 평문 비밀번호 포함, 커밋 금지
 scripts/grant-voicevault-user.sql

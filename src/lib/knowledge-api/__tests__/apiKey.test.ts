@@ -97,6 +97,8 @@ describe('verifyApiKey — 해시조회 → revokedAt체크 → rate limit 순�
       rpd: null,
       canPublish: true,
       revokedAt: null,
+      // task-028 §3-1 — `include: { issuer: { select: { role: true } } }`로 함께 읽는 발급자 role.
+      issuer: { role: 'OWNER' },
     })
     ;(checkRateLimit as jest.Mock).mockResolvedValue({ allowed: true, retryAfterSec: 0 })
 
@@ -109,6 +111,7 @@ describe('verifyApiKey — 해시조회 → revokedAt체크 → rate limit 순�
         id: 'key-2',
         projectName: 'bjj',
         issuerUserId: 'owner-1',
+        issuerRole: 'OWNER',
         allowedNotebookIds: ['nb-1'],
         allowedTags: ['project.*'],
         canPublish: true,

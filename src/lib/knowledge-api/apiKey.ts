@@ -45,6 +45,13 @@ export interface ApiKeyContext {
    *  `/v1/knowledge/*` 양쪽 라우트가 이 값을 항상 `where: { userId: ... }`에 강제해야
    *  한다 — allowedNotebookIds/allowedTags가 무제한이어도 이 경계는 절대 넘지 않는다. */
   issuerUserId: string
+  /** 발급자(`issuerUserId`)의 `User.role` — task-028 §3-1. `/v1/knowledge/search`의 semantic
+   *  레그가 "이 발급자의 데이터가 Qdrant 색인 대상인가"를 판정하는 데만 쓴다(`syncRecordingToKb`
+   *  등이 OWNER 소유만 색인하므로 비OWNER 발급자는 semantic이 항상 0건 + M4 임베딩 비용만
+   *  발생한다 → 호출 자체를 건너뛴다). **권한 판정에는 쓰지 않는다** — 테넌트 경계는 여전히
+   *  `issuerUserId`(§T)이고 semantic 후보도 §T′ DB 확인을 통과해야 한다. 관계가 비어 있는
+   *  비정상 행은 `'MEMBER'`로 읽어 default-deny 쪽으로 떨어뜨린다. */
+  issuerRole: string
   /** null = 무제한(scope.ts 컨벤션) */
   allowedNotebookIds: string[] | null
   allowedTags: string[] | null
@@ -76,7 +83,10 @@ export async function verifyApiKey(rawKey: string | null, now: Date = new Date()
   }
 
   const keyHash = hashApiKey(rawKey)
-  const row = await prisma.externalApiKey.findUnique({ where: { keyHash } })
+  const row = await prisma.externalApiKey.findUnique({
+    where: { keyHash },
+    include: { issuer: { select: { role: true } } },
+  })
   if (!row || row.revokedAt) {
     return { ok: false, status: 401, error: 'invalid or revoked api key' }
   }
@@ -94,6 +104,7 @@ export async function verifyApiKey(rawKey: string | null, now: Date = new Date()
       id: row.id,
       projectName: row.projectName,
       issuerUserId: row.issuerUserId,
+      issuerRole: row.issuer?.role ?? 'MEMBER',
       allowedNotebookIds: parseScopeList(row.allowedNotebookIds),
       allowedTags: parseScopeList(row.allowedTags),
       canPublish: row.canPublish,
