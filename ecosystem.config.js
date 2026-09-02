@@ -41,6 +41,19 @@ function pickNonEmpty(src, keys) {
 
 const dotenv = readEnvFile(path.join(__dirname, '.env'))
 
+// pm2는 out_file/error_file의 **상위 디렉토리를 만들어 주지 않는다** — 없으면 로그
+// 파일을 열지 못해 기동에 실패하고, 하필 그 실패 자체가 로그로 남지 않아 어떤 로그
+// 파일에도 흔적이 없다(2026-09-02 실장애: 204회 크래시 루프, 사용자가 502로 발견).
+//
+// 그 디렉토리는 `~/.node-local/voicevault/`(git 클론) 안에 있고 추적되지도 무시되지도
+// 않아, 그 안에서 `git clean -fd`를 돌리면 지워진다 — `git clean -nd`가 "logs/ 제거할
+// 예정"이라고 직접 답한다. 즉 정상 작업 중에 언제든 다시 사라질 수 있다.
+//
+// ecosystem은 pm2가 앱을 띄우기 전에 평가되므로 여기서 만드는 것이 확실하다.
+// .gitignore에도 넣었지만 그것만으로는 `git clean -fdx`를 막지 못한다 — 두 겹으로 둔다.
+const LOG_DIR = `${process.env.HOME}/.node-local/voicevault/logs`
+fs.mkdirSync(LOG_DIR, { recursive: true })
+
 module.exports = {
   apps: [
     {
@@ -56,8 +69,8 @@ module.exports = {
         NODE_ENV: 'production',
         PORT: '3008',
       },
-      out_file: `${process.env.HOME}/.node-local/voicevault/logs/pm2-out.log`,
-      error_file: `${process.env.HOME}/.node-local/voicevault/logs/pm2-err.log`,
+      out_file: `${LOG_DIR}/pm2-out.log`,
+      error_file: `${LOG_DIR}/pm2-err.log`,
       merge_logs: true,
       log_date_format: 'YYYY-MM-DD HH:mm:ss',
     },
@@ -86,8 +99,8 @@ module.exports = {
       max_memory_restart: '8G',
       // HF_TOKEN이 채워지면 재기동만으로 화자분리가 켜진다(/health diarizationLoaded).
       env: pickNonEmpty(dotenv, ['HF_TOKEN', 'DIARIZATION_MODEL']),
-      out_file: `${process.env.HOME}/.node-local/voicevault/logs/whisper-out.log`,
-      error_file: `${process.env.HOME}/.node-local/voicevault/logs/whisper-err.log`,
+      out_file: `${LOG_DIR}/whisper-out.log`,
+      error_file: `${LOG_DIR}/whisper-err.log`,
       merge_logs: true,
       log_date_format: 'YYYY-MM-DD HH:mm:ss',
     },

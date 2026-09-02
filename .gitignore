@@ -53,3 +53,10 @@ __pycache__/
 # 2026-08-27 vault를 files/voicevault/knowledge-vault/(저장소 밖)로 이전 — 이 항목은
 # 과거 경로에 파일이 남아있거나 실수로 재생성될 경우를 대비한 잔존 방어선이다.
 /knowledge-vault/
+
+# pm2 로그 — 실행 미러(`~/.node-local/voicevault/`)는 git 클론이라, 추적도 무시도
+# 안 되는 `logs/`가 그 안에 있으면 `git clean -fd`가 지워버린다. 그러면 pm2가
+# 로그 파일을 열지 못해 기동에 실패하고, 실패 사실조차 로그에 안 남는다
+# (2026-09-02 실장애: 204회 크래시 루프 → 502). ecosystem.config.js가 기동 전
+# mkdir로도 보장하지만, 애초에 clean 대상이 되지 않게 여기서도 막는다.
+/logs/
