@@ -125,8 +125,10 @@ describe('NewCollectionPage', () => {
 
     // 저장 완료 후 router.push가 호출되고 페이지가 로드중인 상태
     // 그 사이 버튼은 "저장"상태로 복원됨
+    // task-030 후속 계약 변경 — 상세(`/collections/coll-new-001`)가 아니라 목록으로 착지한다.
+    // 상세 화면이 이 생성 화면과 거의 같아 보여 "추가 화면이 안 닫힌다"로 오인됐기 때문.
     await waitFor(() => {
-      expect(mockPush).toHaveBeenCalledWith('/collections/coll-new-001')
+      expect(mockPush).toHaveBeenCalledWith('/collections')
     })
   })
 
@@ -151,5 +153,27 @@ describe('NewCollectionPage', () => {
       expect(saveButton).toBeEnabled()
       expect(screen.getByRole('button', { name: '저장' })).toBeInTheDocument()
     })
+  })
+
+  /**
+   * N1 검증: 저장 실패 시 이동하지 않는다
+   * task-030 후속 — 응답이 ok:false면 router.push가 호출되지 않아야 한다.
+   */
+  test('N1: 저장 실패 시 router.push가 호출되지 않는다', async () => {
+    mockFetch({ success: false, error: '저장 실패' })
+
+    render(<NewCollectionPage />)
+
+    const nameInput = screen.getByLabelText('이름')
+    fireEvent.change(nameInput, { target: { value: '테스트 컬렉션' } })
+
+    const saveButton = screen.getByRole('button', { name: '저장' })
+    fireEvent.click(saveButton)
+
+    // 에러 메시지 확인
+    expect(await screen.findByText('저장 실패')).toBeInTheDocument()
+
+    // router.push가 호출되지 않았는지 확인
+    expect(mockPush).not.toHaveBeenCalled()
   })
 })

@@ -12,6 +12,13 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom'
 import CollectionDetail from '../CollectionDetail.client'
 
+const mockReplace = jest.fn()
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    replace: mockReplace,
+  }),
+}))
+
 jest.mock('next/link', () => {
   const MockLink = ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -129,6 +136,10 @@ function getDeleteCall(fetchMock: ReturnType<typeof mockFetch>) {
 }
 
 describe('CollectionDetail', () => {
+  beforeEach(() => {
+    mockReplace.mockClear()
+  })
+
   afterEach(() => {
     jest.restoreAllMocks()
   })
@@ -359,10 +370,15 @@ describe('CollectionDetail', () => {
   })
 
   /**
-   * 추가 회귀: 삭제 성공 후 삭제 안내 메시지가 표시된다
+   * 추가 회귀: 삭제 성공 후 사용자가 이 상세 화면에 남지 않는다.
+   *
+   * task-030 후속 계약 변경 — 이전에는 "컬렉션이 삭제되었습니다."만 남는 막다른 화면에
+   * 머물렀고, 사용자가 이를 "빈 화면"으로 보고했다. 새 계약은 목록으로 이동이다.
+   * 검증 의도(삭제 성공 후 상세에 머물지 않는다)는 그대로 두고, 관찰 대상만
+   * "안내 문구 표시" → "목록으로 이동" 으로 바꿨다.
    */
-  test('삭제 성공 시 "컬렉션이 삭제되었습니다." 메시지가 표시된다', async () => {
-    mockFetch({
+  test('삭제 성공 시 컬렉션 목록으로 이동한다', async () => {
+    const fetchMock = mockFetch({
       mutation: { ok: true, body: { ok: true } },
     })
     jest.spyOn(window, 'confirm').mockReturnValue(true)
@@ -373,9 +389,13 @@ describe('CollectionDetail', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '컬렉션 삭제' }))
 
-    expect(await screen.findByText('컬렉션이 삭제되었습니다.')).toBeInTheDocument()
-    // 폼이 사라져야 함
-    expect(screen.queryByRole('button', { name: '저장' })).not.toBeInTheDocument()
+    // DELETE가 실제로 나가고, 성공하면 목록으로 이동한다.
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith('/collections')
+    })
+    expect(getDeleteCall(fetchMock)).toBeDefined()
+    // 옛 막다른 화면은 더 이상 존재하지 않는다.
+    expect(screen.queryByText('컬렉션이 삭제되었습니다.')).not.toBeInTheDocument()
   })
 
   /**
@@ -416,5 +436,68 @@ describe('CollectionDetail', () => {
 
     // 저장 완료 후 메시지가 여전히 표시됨
     expect(await screen.findByText('저장했습니다.')).toBeInTheDocument()
+  })
+
+  /**
+   * N2 검증: 삭제 실패 시 이동하지 않는다
+   * task-030 후속 — DELETE 응답이 ok:false면 router.replace가 호출되지 않고 에러 문구가 뜬다
+   */
+  test('N2: 삭제 실패 시 router.replace가 호출되지 않는다', async () => {
+    const fetchMock = mockFetch({
+      mutation: { ok: false, status: 500, body: { ok: false, error: '삭제에 실패했습니다' } },
+    })
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<CollectionDetail id="coll-001" />)
+
+    await screen.findByDisplayValue('테스트 컬렉션')
+
+    fireEvent.click(screen.getByRole('button', { name: '컬렉션 삭제' }))
+
+    // 에러 메시지가 표시되어야 함
+    expect(await screen.findByText('삭제에 실패했습니다')).toBeInTheDocument()
+
+    // router.replace가 호출되지 않았는지 확인
+    expect(mockReplace).not.toHaveBeenCalled()
+
+    // DELETE가 실제로 나갔는지 확인 (요청은 갔지만 실패 응답을 받음)
+    expect(getDeleteCall(fetchMock)).toBeDefined()
+  })
+
+  /**
+   * N4 검증: h1이 컬렉션 이름을 보여준다
+   * task-030 후속 — h1은 collection.name을 표시하고, 로딩 중에는 폴백 라벨을 보여준다
+   */
+  test('N4-1: 로딩 완료 후 h1이 컬렉션 이름을 표시한다', async () => {
+    mockFetch({})
+
+    render(<CollectionDetail id="coll-001" />)
+
+    // 로딩 중에는 폴백 라벨이 보여야 함
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('스마트 컬렉션')
+
+    // 로딩 완료 후 h1이 컬렉션 이름으로 바뀌어야 함
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('테스트 컬렉션')
+    })
+
+    // h1 안에 "스마트 컬렉션" 서브 라벨도 있어야 함
+    expect(screen.getByText('스마트 컬렉션')).toBeInTheDocument()
+  })
+
+  test('N4-2: 컬렉션 조회 실패 시 h1이 폴백 라벨을 유지한다', async () => {
+    mockFetch({
+      getCollection: { ok: false, status: 404, body: { ok: false, error: '컬렉션을 찾을 수 없습니다' } },
+    })
+
+    render(<CollectionDetail id="coll-001" />)
+
+    // 에러 발생 후에도 h1이 폴백 라벨을 표시해야 함
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('스마트 컬렉션')
+    })
+
+    // 에러 메시지도 표시되어야 함
+    expect(screen.getByText('컬렉션을 찾을 수 없습니다')).toBeInTheDocument()
   })
 })

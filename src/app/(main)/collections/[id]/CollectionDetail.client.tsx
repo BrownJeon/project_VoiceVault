@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import FilterFields, { filterJsonToFormValue, formValueToFilterJson, type FilterFormValue } from '../_components/FilterFields.client'
 import BackLink from '@/components/nav/BackLink'
@@ -21,6 +22,7 @@ interface MatchedRecording {
 }
 
 export default function CollectionDetail({ id }: { id: string }) {
+  const router = useRouter()
   const [collection, setCollection] = useState<CollectionData | null>(null)
   const [name, setName] = useState('')
   const [filter, setFilter] = useState<FilterFormValue | null>(null)
@@ -31,7 +33,6 @@ export default function CollectionDetail({ id }: { id: string }) {
   const [saving, setSaving] = useState(false)
   // 삭제는 `saving`과 분리한다 — 하나로 묶으면 삭제 중에 저장 버튼이 "저장 중…"으로 바뀐다.
   const [deleting, setDeleting] = useState(false)
-  const [deleted, setDeleted] = useState(false)
   // save() 후 결과 목록 재조회를 트리거하는 용도(값 자체는 안 씀) — RecordingDetail.client.tsx와
   // 동일 관용구. effect 밖에서 async 함수를 정의해 호출하면 `react-hooks/set-state-in-effect`가
   // "effect 본문에서 동기 setState"로 오판한다(await 경계를 추적하지 못함).
@@ -123,7 +124,10 @@ export default function CollectionDetail({ id }: { id: string }) {
         setError(data.error || '삭제에 실패했습니다')
         return
       }
-      setDeleted(true)
+      // task-030 후속 — 이전에는 "컬렉션이 삭제되었습니다."만 남는 막다른 화면이었다(사용자가
+      // "빈 화면"으로 보고). 삭제 대상이 사라졌으므로 뒤로가기로 이 상세에 되돌아오지 않게
+      // RecordingDetail과 동일하게 replace로 목록에 착지시킨다.
+      router.replace('/collections')
     } catch {
       setError('삭제 중 오류가 발생했습니다')
     } finally {
@@ -131,20 +135,15 @@ export default function CollectionDetail({ id }: { id: string }) {
     }
   }
 
-  if (deleted) {
-    return (
-      <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6 sm:py-10">
-        <p className="text-sm text-fg-muted">컬렉션이 삭제되었습니다.</p>
-        <BackLink href="/collections" label="컬렉션 목록" />
-      </main>
-    )
-  }
-
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-4 py-6 sm:py-10">
       <div className="flex flex-col gap-1">
         <BackLink href="/collections" label="컬렉션 목록" />
-        <h1 className="text-xl font-semibold text-fg">스마트 컬렉션</h1>
+        {/* task-030 후속 — h1이 `스마트 컬렉션`이라는 일반 라벨이라 `새 스마트 컬렉션`(생성
+            화면)과 한 단어 차이였고, 그 아래 구성도 같아 두 화면을 구분할 단서가 없었다.
+            RecordingDetail과 동일하게 h1은 대상 이름, 화면 성격은 작은 라벨로 낸다. */}
+        <h1 className="text-xl font-semibold break-words text-fg">{collection?.name || '스마트 컬렉션'}</h1>
+        {collection && <p className="text-sm text-fg-subtle">스마트 컬렉션</p>}
       </div>
 
       {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}

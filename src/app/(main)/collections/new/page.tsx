@@ -37,7 +37,11 @@ export default function NewCollectionPage() {
         setError(data.error || '저장에 실패했습니다')
         return
       }
-      router.push(`/collections/${data.collection.id}`)
+      // task-030 후속 — 상세(`/collections/[id]`)로 보내면 이 생성 화면과 구성이 거의 같아서
+      // (뒤로가기 링크 + 이름 input + FilterFields + 저장 버튼) 사용자에게는 "추가 화면이
+      // 닫히지 않은 것"으로 보인다. 다른 생성 화면(`knowledge/new`, `templates/new`)과 동일하게
+      // 목록으로 착지시킨다.
+      router.push('/collections')
     } catch {
       setError('저장 중 오류가 발생했습니다')
     } finally {
