@@ -407,6 +407,23 @@ export async function runReindex(options: ReindexOptions, logger: ReindexLogger 
     }
   }
 
+  // ── REV-027-001: "덮어쓰기만 하고 지우지 않는다"는 한계를 파일 상단 주석뿐 아니라
+  //    **실행 시점**에도 운영자에게 알린다. 이 한계는 비어 있지 않은 컬렉션에서만 의미가
+  //    있으므로 판정에 preflight가 이미 읽은 pointsBefore를 재사용한다(새 네트워크 호출 없음).
+  //    경고일 뿐 실패가 아니다 — outcome·종료 코드에 영향을 주지 않는다.
+  if (summary.pointsBefore != null) {
+    if (summary.pointsBefore > 0) {
+      logger.warn(
+        `[reindex] 주의: 이 컬렉션에는 이미 ${summary.pointsBefore}개의 포인트가 있습니다. 재색인은 덮어쓰기만 하고 삭제하지 않으므로 완전 동기화가 아닙니다 — 내용이 줄어든 소스의 남는 청크는 orphan으로 남아 Ask 검색에 계속 나올 수 있습니다. 완전 재구축이 필요하면 M4 운영자가 컬렉션을 비우고 다시 만든 뒤 실행하세요.`,
+      )
+    }
+    // pointsBefore === 0 → 빈 컬렉션. orphan이 애초에 존재할 수 없으므로 경고하지 않는다.
+  } else {
+    logger.warn(
+      `[reindex] 주의: 기존 포인트 수를 확인하지 못했습니다(--skip-preflight 이거나 stats가 points_count를 주지 않음). 재색인은 덮어쓰기만 하고 삭제하지 않으므로, 컬렉션이 비어 있지 않다면 완전 동기화가 아닙니다 — 내용이 줄어든 소스의 남는 청크는 orphan으로 남아 Ask 검색에 계속 나올 수 있습니다. 완전 재구축이 필요하면 M4 운영자가 컬렉션을 비우고 다시 만든 뒤 실행하세요.`,
+    )
+  }
+
   const total = recordingIds.length + knowledgeIds.length
   let done = 0
   let consecutiveFailures = 0

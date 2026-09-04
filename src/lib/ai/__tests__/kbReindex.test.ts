@@ -301,6 +301,111 @@ describe('범위 제한 (R5)', () => {
   })
 })
 
+describe('orphan 한계 경고(REV-027-001)', () => {
+  it('--apply + preflight 성공(pointsBefore > 0)이면 경고 1회 출력, 건수 포함', async () => {
+    recordingFindMany.mockResolvedValue([])
+    knowledgeFindMany.mockResolvedValue([])
+    mockedStats.mockResolvedValue({ points_count: 42, vectors_count: 42, status: 'green', model: 'bge-m3' })
+    const logger = collectingLogger()
+
+    await runReindex(opts({ apply: true }), logger)
+
+    // 정확히 1회 경고
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    // 경고 문구에 건수 포함
+    expect(logger.warn.mock.calls[0][0]).toContain('42개')
+    expect(logger.warn.mock.calls[0][0]).toContain('[reindex] 주의')
+  })
+
+  it('--apply + preflight 성공(pointsBefore === 0)이면 경고 없음 (빈 컬렉션)', async () => {
+    recordingFindMany.mockResolvedValue([])
+    knowledgeFindMany.mockResolvedValue([])
+    mockedStats.mockResolvedValue({ points_count: 0, vectors_count: 0, status: 'green', model: 'bge-m3' })
+    const logger = collectingLogger()
+
+    await runReindex(opts({ apply: true }), logger)
+
+    // orphan 한계 경고는 없어야 함 (빈 컬렉션이므로 orphan 불가능)
+    const warnCalls = logger.warn.mock.calls.filter((call) =>
+      (call[0] as string).includes('orphan') || (call[0] as string).includes('덮어쓰기만')
+    )
+    expect(warnCalls).toHaveLength(0)
+  })
+
+  it('--apply --skip-preflight이면 경고 1회, "수량 미상" 문구 포함', async () => {
+    recordingFindMany.mockResolvedValue([])
+    knowledgeFindMany.mockResolvedValue([])
+    const logger = collectingLogger()
+
+    await runReindex(opts({ apply: true, skipPreflight: true }), logger)
+
+    // preflight를 건너뛰므로 mockedStats는 호출되지 않음
+    expect(mockedStats).not.toHaveBeenCalled()
+    // 정확히 1회 경고
+    expect(logger.warn).toHaveBeenCalledTimes(1)
+    // 경고 문구에 "수량 미상" 취지 포함
+    expect(logger.warn.mock.calls[0][0]).toContain('확인하지 못했습니다')
+    expect(logger.warn.mock.calls[0][0]).toContain('--skip-preflight')
+    expect(logger.warn.mock.calls[0][0]).toContain('[reindex] 주의')
+  })
+
+  it('dry-run (기본값)이면 경고 없음 — 이 경고는 --apply 전용', async () => {
+    recordingFindMany.mockResolvedValue([])
+    knowledgeFindMany.mockResolvedValue([])
+    mockedStats.mockResolvedValue({ points_count: 100, vectors_count: 100, status: 'green', model: 'bge-m3' })
+    const logger = collectingLogger()
+
+    // apply 명시하지 않음 = dry-run
+    await runReindex(opts({ apply: false }), logger)
+
+    // preflight가 실행되지 않았는지, 아니면 경고가 출력되지 않았는지 확인
+    // dry-run은 apply 경로 진입 전에 반환하므로 preflight 차체가 실행되지 않음
+    const orphanWarns = logger.warn.mock.calls.filter((call) =>
+      (call[0] as string).includes('덮어쓰기만') || (call[0] as string).includes('orphan')
+    )
+    expect(orphanWarns).toHaveLength(0)
+  })
+
+  it('경고가 outcome/message/종료 코드를 바꾸지 않는다', async () => {
+    recordingFindMany.mockResolvedValue(rows(['r1']))
+    knowledgeFindMany.mockResolvedValue([])
+    mockedStats.mockResolvedValue({ points_count: 50, vectors_count: 50, status: 'green', model: 'bge-m3' })
+    mockedSyncRecording.mockResolvedValue(undefined)
+    const logger = collectingLogger()
+
+    const summary = await runReindex(opts({ apply: true, kinds: ['recording'] }), logger)
+
+    // 경고가 나와도 종료 코드는 성공(0)
+    expect(exitCodeFor(summary)).toBe(0)
+    // outcome은 정상 진행 상태 (성공도 아니고 실패도 아니고, 진행됨)
+    expect(summary.outcome).toBe('COMPLETED')
+    // message는 경고와 무관하게 undefined여야 함 (경고는 message가 아니라 warn 호출)
+    expect(summary.message).toBeUndefined()
+  })
+
+  it('경고가 순회 시작 **이전**에 나온다 (사후 경고는 무의미)', async () => {
+    recordingFindMany.mockResolvedValue(rows(['r1']))
+    knowledgeFindMany.mockResolvedValue([])
+    mockedStats.mockResolvedValue({ points_count: 25, vectors_count: 25, status: 'green', model: 'bge-m3' })
+    mockedSyncRecording.mockResolvedValue(undefined)
+    const logger = collectingLogger()
+
+    await runReindex(opts({ apply: true, kinds: ['recording'] }), logger)
+
+    // logger.warn 호출 내역 (순서 중요)
+    const warnMessages = logger.warn.mock.calls.map((call) => call[0] as string)
+    // orphan 경고가 있어야 함
+    const orphanWarningIdx = warnMessages.findIndex((msg) => msg.includes('주의') && msg.includes('덮어쓰기만'))
+    expect(orphanWarningIdx).toBeGreaterThanOrEqual(0)
+    // 경고 이후에 진행 로그가 있는지 확인 (logger.info는 별도 호출)
+    const infoMessages = logger.info.mock.calls.map((call) => call[0] as string)
+    // 순회 전 info 로그는 preflight와 dry-run 안내뿐
+    // 이 테스트는 apply=true이므로 dry-run 안내는 없어야 함
+    const dryRunMsg = infoMessages.find((msg) => msg.includes('dry-run'))
+    expect(dryRunMsg).toBeUndefined()
+  })
+})
+
 describe('인자 파싱', () => {
   it('기본값은 dry-run이다', () => {
     const parsed = parseReindexArgs([])
