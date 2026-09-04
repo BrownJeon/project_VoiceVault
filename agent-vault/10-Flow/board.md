@@ -48,12 +48,12 @@ tags:
 
 ## Doing
 
-- **B-1 실기기 육안 확인 → 1차 순회 완료** 🟠 → [[task-030-b1-device-verification]]
+- **B-1 실기기 육안 확인 → 1차 순회 완료** 🟠 → [[task-033-b1-device-verification]]
   **2026-09-04: 사용자 순회 완료. 28항목 중 통과 20 · 실패 4 · 해당없음 4.**
-  실패 4건은 [[task-031-b1-failures]]로 분리. F3·F4(공유 2건)는 **오탐**으로 확정돼 점검표를
+  실패 4건은 [[task-034-b1-failures]]로 분리. F3·F4(공유 2건)는 **오탐**으로 확정돼 점검표를
   고쳐 재발행했다(재검증 대기). `cite-chip`·`native-select` 재검증도 함께 대기.
 
-- **B-1 실패건 수정** 🔴 → [[task-031-b1-failures]]
+- **B-1 실패건 수정** 🔴 → [[task-034-b1-failures]]
   - **F1 분석 타임아웃** — 라이브 `Analysis FAILED 437s`. `glm-4.7-flash`가 추론 모델인데
     `llmClient.ts:178`에 토큰 상한이 없어 thinking이 예산을 잡아먹는다. **백로그 C-1(24k 절단)과
     묶어서 결정해야 한다.**
