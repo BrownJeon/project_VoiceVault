@@ -23,7 +23,9 @@ interface ThreadListItem {
   title: string | null
   createdAt: string
   updatedAt: string
-  lastMessage: { content: string; role: string; createdAt: string } | null
+  /** `status`는 task-032 이후에만 내려온다(옛 응답·픽스처에는 없다) — 없으면 완료로 읽는다.
+   *  스키마 기본값이 `DONE`인 것과 같은 취급이다. */
+  lastMessage: { content: string; role: string; createdAt: string; status?: string } | null
 }
 
 export default function AskPage() {
@@ -139,7 +141,18 @@ export default function AskPage() {
                   내용에 의존하지 않고 정적으로 검증되도록 최소 높이를 명시한다(시각적 변화 없음). */}
               <Link href={`/ask/${t.id}`} className="block min-h-11 min-w-0 flex-1">
                 <p className="font-medium break-words text-fg">{t.title || '(제목 없음)'}</p>
-                {t.lastMessage && <p className="mt-1 line-clamp-2 text-sm text-fg-muted">{t.lastMessage.content}</p>}
+                {t.lastMessage && (
+                  // 답변이 백그라운드로 돌면서(task-032) 마지막 메시지가 `content:''`인 진행
+                  // 중/실패 행일 수 있다 — 그대로 그리면 미리보기가 빈 줄이 되므로 상태 문구로
+                  // 대체한다(실패 사유 원문은 대화 안에서 보여준다).
+                  <p className="mt-1 line-clamp-2 text-sm text-fg-muted">
+                    {t.lastMessage.status === 'RUNNING'
+                      ? '답변 생성 중…'
+                      : t.lastMessage.status === 'FAILED'
+                        ? '답변 생성 실패'
+                        : t.lastMessage.content}
+                  </p>
+                )}
                 <p className="mt-2 text-xs text-fg-subtle">{new Date(t.updatedAt).toLocaleString('ko-KR')}</p>
               </Link>
               <button

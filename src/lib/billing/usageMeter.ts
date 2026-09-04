@@ -177,7 +177,8 @@ export async function checkAndCharge(userId: string, action: MeterAction, quanti
  *  전이로 끌어오게 된다).
  */
 const REFUND_REASON_PREFIX = {
-  /** 분석 러너가 프로세스 안에서 실패를 잡아 환불할 때. */
+  /** 분석·Ask 러너가 프로세스 안에서 실패를 잡아 환불할 때. 상관키가 각각 `Analysis.id`와
+   *  `QaMessage.id`(둘 다 cuid)라 접두어를 공유해도 값이 겹치지 않는다(task-032). */
   LLM_FAILED: 'REFUND_LLM_FAILED',
   /** 업로드 라우트가 파이프라인 실패를 잡아 환불할 때. */
   STT_FAILED: 'REFUND_STT_FAILED',
@@ -185,6 +186,8 @@ const REFUND_REASON_PREFIX = {
   ORPHAN_ANALYSIS: 'REFUND_ORPHAN_ANALYSIS',
   /** 사후 정리가 고아 전사를 마감하며 환불할 때. */
   ORPHAN_STT: 'REFUND_ORPHAN_STT',
+  /** 사후 정리가 고아 Ask 답변을 마감하며 환불할 때(task-032). */
+  ORPHAN_ASK: 'REFUND_ORPHAN_ASK',
 } as const
 
 export type RefundReasonKind = keyof typeof REFUND_REASON_PREFIX
@@ -195,25 +198,24 @@ export function refundReasonFor(kind: RefundReasonKind, correlationId: string): 
 }
 
 /**
- * 상관키 **없는** `reason` — 요청 안에서 동기 완결되어 고아가 생길 수 없는 경로 전용
- * (ask 라우트). 사후 정리가 찾지 않으므로 상관키가 필요 없다. 접두어만은 같은 출처에서
- * 가져와, 이 파일 밖에 `REFUND_` 리터럴이 하나도 남지 않게 한다.
- */
-export function refundReasonPlain(kind: RefundReasonKind): string {
-  return REFUND_REASON_PREFIX[kind]
-}
-
-/**
  * 고아 정리가 "이미 환불됨"을 판정할 때 조회할 `reason` 목록. **러너/업로드가 남겼을 것과
  * 정리가 남겼을 것 둘 다** 포함한다(§1-A의 두 상태 + 정리 자신의 재실행).
  *
  * 위 `refundReasonFor`로 만들기 때문에 쓰는 쪽과 찾는 쪽의 포맷이 **구조적으로** 같다 —
  * 이 쌍을 깨려면 이 함수를 고쳐야 하고, 그러면 양쪽이 동시에 바뀐다.
+ *
+ * **`refundReasonPlain`(상관키 없는 reason)은 task-032에서 사라졌다.** 그 함수의 존재
+ * 근거가 "ask 라우트는 요청 안에서 동기 완결되어 고아가 생길 수 없다"였는데, Ask 답변이
+ * 백그라운드로 옮겨가면서 그 전제 자체가 무효가 됐다 — 지금은 세 경로 모두 상관키를 쓴다.
  */
-export function orphanRefundReasonsFor(scope: 'ANALYSIS' | 'STT', correlationId: string): string[] {
-  return scope === 'ANALYSIS'
-    ? [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_ANALYSIS', correlationId)]
-    : [refundReasonFor('STT_FAILED', correlationId), refundReasonFor('ORPHAN_STT', correlationId)]
+export function orphanRefundReasonsFor(scope: 'ANALYSIS' | 'STT' | 'ASK', correlationId: string): string[] {
+  if (scope === 'ANALYSIS') {
+    return [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_ANALYSIS', correlationId)]
+  }
+  if (scope === 'ASK') {
+    return [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_ASK', correlationId)]
+  }
+  return [refundReasonFor('STT_FAILED', correlationId), refundReasonFor('ORPHAN_STT', correlationId)]
 }
 
 /**

@@ -273,14 +273,21 @@ model QaThread {
 }
 
 model QaMessage {
-  id        String   @id @default(cuid())
-  threadId  String
+  id           String   @id @default(cuid())
+  threadId     String
   /// USER | ASSISTANT
-  role      String
-  content   String   @db.Text
+  role         String
+  content      String   @db.Text
   /// Recording/KnowledgeSource 출처 인용 — [{sourceType, sourceId, title, snippet}]
-  citations Json?
-  createdAt DateTime @default(now())
+  citations    Json?
+  /// PENDING | RUNNING | DONE | FAILED (task-032). USER 메시지는 항상 DONE.
+  /// 기본값이 DONE인 것이 백필을 없앤다 — 답변이 백그라운드로 옮겨가기 전에 저장된 기존
+  /// 행은 이미 완성된 메시지이므로 그 의미가 그대로 맞는다(`Analysis.transcriptVersion Int?`가
+  /// 쓴 것과 같은 수법). 컬럼 추가뿐이라 데이터 이동이 없다.
+  status       String   @default("DONE")
+  /// status=FAILED일 때 사용자가 읽을 한국어 사유(비동기 전환 후 유일한 실패 채널).
+  errorMessage String?  @db.Text
+  createdAt    DateTime @default(now())
 
   thread QaThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 

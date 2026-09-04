@@ -119,7 +119,10 @@ async function kbFetch<T>(path: string, init: RequestInit, timeoutMs: number): P
   }
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000
+/** KB 호출 1회의 응답 대기 상한. **export인 이유는 소비자가 있어서다** — Ask 고아 판정
+ *  임계(`ask/orphanCleanup.ts`의 `ASK_STALL_MS`)가 "검색 + LLM 1회"의 결정적 상한에서
+ *  유도되므로, 이 값이 바뀌면 그 임계가 함께 따라와야 한다(task-032). */
+export const KB_DEFAULT_TIMEOUT_MS = 30_000
 
 /** 최대 200개(home-m4-api `UpsertRequest.items` 상한, `Field(min_length=1, max_length=200)`,
  *  `app/routes/kb.py:36`) — 이 함수 자체는 배치 분할을 하지 않는다(단일 HTTP 요청 1개 =
@@ -128,7 +131,7 @@ const DEFAULT_TIMEOUT_MS = 30_000
  *  500,000자, 6문장 고정 윈도우) 실사용 문서에서도 200개를 쉽게 넘을 수 있다 — 이 함수를
  *  직접 호출하지 말고 항상 `kbSync.ts`의 `upsertChunks()`(200개 단위 배치 분할 래퍼,
  *  Reviewer REV-008-R2 [HIGH] 대응)를 통해서만 사용해야 한다. */
-export async function kbUpsert(collection: string, items: KbUpsertItem[], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<KbUpsertResult> {
+export async function kbUpsert(collection: string, items: KbUpsertItem[], timeoutMs = KB_DEFAULT_TIMEOUT_MS): Promise<KbUpsertResult> {
   return kbFetch<KbUpsertResult>(
     `/v1/kb/${encodeURIComponent(collection)}/upsert`,
     { method: 'POST', body: JSON.stringify({ items }) },
@@ -144,14 +147,14 @@ export async function kbSearch(collection: string, query: string, opts?: KbSearc
   const res = await kbFetch<{ hits: KbSearchHit[] }>(
     `/v1/kb/${encodeURIComponent(collection)}/search`,
     { method: 'POST', body: JSON.stringify(body) },
-    opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    opts?.timeoutMs ?? KB_DEFAULT_TIMEOUT_MS,
   )
   return res.hits
 }
 
 /** 청크 재구성으로 이전 point가 고아가 됐을 때 정리용(`kbSync.ts`). 404(존재하지 않는
  *  point)는 호출측이 항상 무시해도 되는 정상 상황이다. */
-export async function kbDeleteItem(collection: string, pointId: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<void> {
+export async function kbDeleteItem(collection: string, pointId: string, timeoutMs = KB_DEFAULT_TIMEOUT_MS): Promise<void> {
   await kbFetch<{ ok: boolean; deleted: string }>(
     `/v1/kb/${encodeURIComponent(collection)}/items/${encodeURIComponent(pointId)}`,
     { method: 'DELETE' },
@@ -175,7 +178,7 @@ export interface KbCollectionStats {
  *  `collection_stats`/`search`의 `LookupError` → `app/routes/kb.py` 404)를 주지만,
  *  `search`는 질의 문자열을 bge-m3로 임베딩해야 해서 공유 서버(M4)에 불필요한 CPU
  *  비용을 지운다. `stats`는 Qdrant 메타 조회 한 번뿐이다. 쓰기도 하지 않는다. */
-export async function kbCollectionStats(collection: string, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<KbCollectionStats> {
+export async function kbCollectionStats(collection: string, timeoutMs = KB_DEFAULT_TIMEOUT_MS): Promise<KbCollectionStats> {
   return kbFetch<KbCollectionStats>(
     `/v1/kb/${encodeURIComponent(collection)}/stats`,
     { method: 'GET' },

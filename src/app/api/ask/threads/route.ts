@@ -30,7 +30,14 @@ export async function GET() {
     where: { userId: session.user.id },
     orderBy: { updatedAt: 'desc' },
     include: {
-      messages: { orderBy: { createdAt: 'desc' }, take: 1, select: { content: true, role: true, createdAt: true } },
+      // `status`는 task-032가 추가했다 — 답변이 백그라운드로 돌면서 마지막 메시지가
+      // `content:''`인 RUNNING 행일 수 있고, 그대로 내려보내면 목록 미리보기가 빈 줄이 된다.
+      // 화면이 그 상태를 문구로 대체할 수 있도록 판단 근거를 함께 준다(select 필드 1개 추가).
+      messages: {
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 1,
+        select: { content: true, role: true, createdAt: true, status: true },
+      },
     },
   })
 
