@@ -27,7 +27,10 @@ export default function CollectionDetail({ id }: { id: string }) {
   const [recordings, setRecordings] = useState<MatchedRecording[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [recordingsError, setRecordingsError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  // 삭제는 `saving`과 분리한다 — 하나로 묶으면 삭제 중에 저장 버튼이 "저장 중…"으로 바뀐다.
+  const [deleting, setDeleting] = useState(false)
   const [deleted, setDeleted] = useState(false)
   // save() 후 결과 목록 재조회를 트리거하는 용도(값 자체는 안 씀) — RecordingDetail.client.tsx와
   // 동일 관용구. effect 밖에서 async 함수를 정의해 호출하면 `react-hooks/set-state-in-effect`가
@@ -86,6 +89,7 @@ export default function CollectionDetail({ id }: { id: string }) {
     if (!filter) return
     setSaving(true)
     setError(null)
+    setNotice(null)
     try {
       const res = await fetch(`/api/collections/${id}`, {
         method: 'PATCH',
@@ -98,6 +102,7 @@ export default function CollectionDetail({ id }: { id: string }) {
         return
       }
       setCollection(data.collection)
+      setNotice('저장했습니다.')
       setRecordingsReloadKey((k) => k + 1)
     } catch {
       setError('저장 중 오류가 발생했습니다')
@@ -108,8 +113,9 @@ export default function CollectionDetail({ id }: { id: string }) {
 
   async function remove() {
     if (!confirm('이 스마트 컬렉션을 삭제하시겠습니까? (녹음 자체는 삭제되지 않습니다)')) return
-    setSaving(true)
+    setDeleting(true)
     setError(null)
+    setNotice(null)
     try {
       const res = await fetch(`/api/collections/${id}`, { method: 'DELETE' })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
@@ -121,7 +127,7 @@ export default function CollectionDetail({ id }: { id: string }) {
     } catch {
       setError('삭제 중 오류가 발생했습니다')
     } finally {
-      setSaving(false)
+      setDeleting(false)
     }
   }
 
@@ -146,34 +152,45 @@ export default function CollectionDetail({ id }: { id: string }) {
 
       {collection && filter && (
         <>
+          {notice && <p className="rounded-md bg-emerald-50 dark:bg-emerald-950 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">{notice}</p>}
+
           <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-fg-muted">이름</span>
               <input
                 className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value)
+                  setNotice(null)
+                }}
               />
             </label>
 
-            <FilterFields value={filter} onChange={setFilter} />
+            <FilterFields
+              value={filter}
+              onChange={(v) => {
+                setFilter(v)
+                setNotice(null)
+              }}
+            />
 
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || deleting}
                 onClick={save}
                 className={`${TOUCH_TARGET} rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
               >
-                저장
+                {saving ? '저장 중…' : '저장'}
               </button>
               <button
                 type="button"
-                disabled={saving}
+                disabled={saving || deleting}
                 onClick={remove}
                 className={`${TOUCH_TARGET} rounded-md border border-red-300 dark:border-red-700 px-4 text-sm font-medium text-red-600 dark:text-red-400 disabled:opacity-50`}
               >
-                컬렉션 삭제
+                {deleting ? '삭제 중…' : '컬렉션 삭제'}
               </button>
             </div>
           </div>

@@ -72,7 +72,7 @@ export default function NewCollectionPage() {
           disabled={saving}
           className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
-          저장
+          {saving ? '저장 중…' : '저장'}
         </button>
       </form>
     </main>
