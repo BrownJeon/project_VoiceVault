@@ -36,6 +36,7 @@ import TranscriptEditor, { type EditableTranscriptSegment } from '@/components/r
 import ContextForm from '@/components/recording/ContextForm'
 import AnalysisResultPanel, { type AnalysisResultItem } from '@/components/recording/AnalysisResultPanel'
 import TagPanel from '@/components/recording/TagPanel'
+import NotebookPanel from '@/components/recording/NotebookPanel'
 import BackLink from '@/components/nav/BackLink'
 import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 import {
@@ -63,6 +64,8 @@ interface RecordingDetailData {
   /** 전사 경과의 **2순위 앵커**(1순위는 `transcript.createdAt`). Transcript가 끝내 생기지
    *  않은 고아 UPLOADED가 영원히 폴링하는 것을 막는다 — 근거는 `resolveTranscriptElapsedMs`. */
   createdAt?: string
+  /** 소속 노트북(task-031). GET이 이미 스칼라 전체를 직렬화하므로 선언만 추가한 것이다. */
+  notebookId: string | null
   topic: string | null
   purpose: string | null
   issues: string | null
@@ -341,6 +344,11 @@ export default function RecordingDetail({ id }: { id: string }) {
           직후에도 하고 싶은 조작이고, 서버도 상태를 보지 않는다). 자체 상태로 동작하는
           컴포넌트라 이 화면의 진행률 폴링과 겹치지 않는다. */}
       <TagPanel recordingId={data.id} />
+
+      {/* task-031 §2-C — 태그와 같은 이유로 전사 완료 여부와 무관하게 노출한다(분류는 업로드
+          직후에도 하는 조작이고 서버도 상태를 보지 않는다). 자체 상태로 동작하므로 이 화면의
+          진행률 폴링이 사용자의 미저장 선택을 덮어쓰지 않는다. */}
+      <NotebookPanel recordingId={data.id} initialNotebookId={data.notebookId ?? null} />
 
       {isTranscribed && data.transcript && (
         <>

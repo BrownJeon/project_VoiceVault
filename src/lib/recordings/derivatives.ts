@@ -49,3 +49,37 @@ export function regenerateRecordingDerivatives(recordingId: string, ctx: string)
     })
   })
 }
+
+/**
+ * **vault 노트만** 다시 만든다(KB 재색인 없음) — `PATCH /api/recordings/[id]`의 노트북
+ * 이동 전용(task-031 §3).
+ *
+ * **왜 KB를 건드리지 않는가**: 노트북 이동은 전사 텍스트를 한 글자도 바꾸지 않으므로
+ * 재색인해도 임베딩 결과가 동일하다 — 달라지는 것은 Qdrant payload의 `metadata.notebookId`
+ * 하나뿐이고, home-m4-api `/v1/kb/*`에는 "payload만 갱신"하는 경로가 없어 재색인은 곧
+ * 전체 재임베딩(비용)이다. 그리고 이 metadata가 stale해지는 것은 이 경로가 처음 만드는
+ * 상황이 아니다 — Notebook 삭제 시 `Recording.notebookId`가 `SetNull`되는 경로에서도
+ * 이미 그대로 두고 있고, 그래서 모든 검색 경로가 **Qdrant를 후보 생성기로만 쓰고 권한·
+ * 표시 근거는 DB에서 다시 읽도록**(`/v1/knowledge/search` §T′, `/api/search` 불변식1)
+ * 설계돼 있다. 같은 계약을 여기서도 유지한다.
+ *
+ * **왜 vault는 즉시 다시 만드는가**: 노트북은 vault에서 **파일이 실제로 놓이는 폴더**이자
+ * frontmatter(`notebookId`)·태그(`notebook/<slug>`)·MOC 목록의 근거라(`noteBuilder.ts`
+ * `buildRecordingNoteRelPath`), 이동 후 재생성하지 않으면 옛 노트북 폴더에 노트가 남는다.
+ * `noteBuilder`는 LLM을 전혀 부르지 않는 순수 DB→파일 변환이고 옛 경로 스윕
+ * (`cleanupStaleNoteFiles`)과 MOC 재생성까지 스스로 하므로 과금 없이 한 번에 수렴한다.
+ * 분석이 하나도 없는 녹음이면 `noteBuilder`가 조용히 no-op한다 — 파생 노트가 애초에
+ * 없으므로 옳은 동작이다(그런 녹음은 MOC에도 실리지 않는다 — `mocBuilder`의
+ * `analyses: { some: { status: 'DONE' } }` 조건).
+ *
+ * 락은 위 `regenerateRecordingDerivatives`와 **같은 키**를 쓴다 — 두 재생성이 겹칠 때
+ * 늦게 시작한 쪽이 먼저 끝나 옛 스냅샷을 최종본으로 남기는 창을 없애기 위함이며,
+ * 획득 순서도 `recording-sync:` → `recording:` → `moc:`로 동일해 교착이 생기지 않는다.
+ */
+export function regenerateRecordingVaultNote(recordingId: string, ctx: string): Promise<void> {
+  return withUserLock(recordingSyncLockKey(recordingId), async () => {
+    await noteBuilder(recordingId).catch((e) => {
+      console.error(`[${ctx}] vault 노트 동기화 실패 recording=${recordingId}`, e)
+    })
+  })
+}

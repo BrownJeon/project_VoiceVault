@@ -8,6 +8,9 @@
  * 분석·`UPLOADED`/`TRANSCRIBING` 전사를 그 자리에서 마감(+환불)한다. 근거·계약은 아래
  * GET 본문 주석과 `lib/recordings/orphanCleanup.ts` 헤더 참고.
  *
+ * PATCH /api/recordings/[id] — **노트북 소속만** 변경한다(task-031). 상세 근거는 아래
+ * PATCH 핸들러 주석 참고.
+ *
  * DELETE /api/recordings/[id] — 녹음 본체 삭제(task-015 IMP-001). 파일 시스템·vault·
  * Qdrant까지 연쇄 정리한다. 상세 근거는 아래 DELETE 핸들러 주석 참고.
  */
@@ -21,6 +24,7 @@ import { getRecordingDir } from '@/lib/storage'
 import { removeRecordingNoteFile } from '@/lib/vault/noteBuilder'
 import { deleteRecordingFromKb } from '@/lib/ai/kbSync'
 import { sweepRecordingOrphans } from '@/lib/recordings/orphanCleanup'
+import { regenerateRecordingVaultNote } from '@/lib/recordings/derivatives'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,6 +90,88 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   // 실제로 흔한 오차다). 클라이언트는 폴링마다 `skew = now − Date.now()`를 갱신해 보정한다.
   // DB 왕복 0(프로세스 내 `new Date()`)이고, 필드 추가라 기존 클라이언트는 무시한다.
   return NextResponse.json({ ok: true, recording, now: new Date().toISOString() })
+}
+
+/**
+ * PATCH /api/recordings/[id] — 이 녹음이 속한 노트북을 바꾸거나 해제한다(task-031 §2-A).
+ *
+ * **본문은 `{ notebookId: string | null }` 하나뿐이고, 그 외의 어떤 필드도 이 경로로 바뀌지
+ * 않는다.** 제목·상태·전사 같은 값이 이 라우트로 수정될 수 있으면 안 되므로 `data: body`
+ * 류의 통과 전달을 쓰지 않고, 아래 `updateMany`의 `data`에 로컬 변수 `notebookId` **하나만**
+ * 싣는다. 새 필드를 여기에 얹고 싶어지면 그건 별도 라우트여야 한다.
+ *
+ * **`undefined`(키 없음)와 `null`(해제)의 구분**: `body.notebookId ?? null` 같은 처리는 두
+ * 경우를 같은 값으로 뭉개서, 오타·빈 요청·다른 라우트로 보내려던 PATCH가 **조용히 소속
+ * 해제**로 실행된다. 키가 없으면 400으로 거부하고, 소속 해제는 사용자가 `null`을 명시적으로
+ * 보냈을 때만 일어난다. 빈 문자열은 `<select>`의 `(없음)` 옵션 값이라 `null`과 같게 본다
+ * (`POST /api/recordings:93`·`PATCH /api/knowledge-sources/[id]:89`와 같은 관례).
+ *
+ * **이중 소유권 검증**(둘 다 필수):
+ *  ① 대상 Recording이 요청자 소유인가 — 아니면 404. 타 사용자 소유든 애초에 없는 id든
+ *    응답이 같아 남의 녹음 id의 존재 여부를 흘리지 않는다(GET·DELETE와 같은 관례).
+ *  ② `notebookId`가 null이 아니면 그 Notebook이 요청자 소유인가 — 아니면 400
+ *    `notebookId가 존재하지 않습니다`. **`POST /api/recordings:95-101`(task-011 항목6)의
+ *    규칙과 문구를 그대로 쓴다** — "존재하지 않음"과 "다른 사용자 소유"를 같은 응답으로
+ *    돌려 타 사용자 notebookId의 존재 여부 자체를 흘리지 않기 위함이다. 여기서 404가
+ *    아니라 400인 것도 그 선례 그대로다(404는 "대상 녹음이 없다"는 뜻으로 이미 쓰고 있다).
+ *
+ * 실제 쓰기는 `update`가 아니라 `updateMany({ where: { id, userId } })`다 — 소유권 조건을
+ * 쓰기 쿼리 자체에 넣어 위 ①과의 TOCTOU를 없애기 위함(DELETE 핸들러가 `deleteMany`를 쓰는
+ * 것과 같은 이유).
+ *
+ * 파생물 처리는 `regenerateRecordingVaultNote`(vault만, KB 재색인 없음) — 근거는 그쪽
+ * docstring. `POST /api/recordings`(업로드 시 노트북 지정)는 이 시점에 vault 파생물이
+ * 아직 없어(분석 0건) 아무것도 하지 않는데, 여기서도 분석이 없으면 같은 결과가 된다.
+ */
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth()
+  if (!session) return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 })
+
+  const { id } = await params
+  const userId = session.user.id
+
+  // ① 대상 Recording 소유권.
+  const existing = await prisma.recording.findFirst({ where: { id, userId }, select: { notebookId: true } })
+  if (!existing) return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
+
+  const parsed: unknown = await req.json().catch(() => null)
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return NextResponse.json({ ok: false, error: 'notebookId는 필수입니다' }, { status: 400 })
+  }
+
+  const raw = (parsed as Record<string, unknown>).notebookId
+  if (raw === undefined) {
+    return NextResponse.json({ ok: false, error: 'notebookId는 필수입니다' }, { status: 400 })
+  }
+  if (raw !== null && typeof raw !== 'string') {
+    return NextResponse.json({ ok: false, error: 'notebookId는 문자열이거나 null이어야 합니다' }, { status: 400 })
+  }
+  const notebookId = raw === null || !raw.trim() ? null : raw.trim()
+
+  // ② 지정하려는 Notebook의 소유권.
+  if (notebookId) {
+    const notebook = await prisma.notebook.findFirst({ where: { id: notebookId, userId } })
+    if (!notebook) {
+      return NextResponse.json({ ok: false, error: 'notebookId가 존재하지 않습니다' }, { status: 400 })
+    }
+  }
+
+  // 값이 그대로면 쓰기도 파생물 재생성도 건너뛴다 — 사용자가 바꾸지 않고 [저장]만 눌러도
+  // vault 전량 재생성(+MOC 스윕)이 도는 것을 막는다. 응답은 성공 그대로다.
+  if (existing.notebookId === notebookId) {
+    return NextResponse.json({ ok: true, recording: { id, notebookId } })
+  }
+
+  const { count } = await prisma.recording.updateMany({ where: { id, userId }, data: { notebookId } })
+  if (count === 0) return NextResponse.json({ ok: false, error: 'not found' }, { status: 404 })
+
+  // fire-and-forget — vault 재생성 실패가 이미 커밋된 소속 변경을 되돌릴 이유는 없다
+  // (DELETE의 vault·KB 정리와 같은 계약). 멱등이라 다음 재생성이 자연히 복구한다.
+  regenerateRecordingVaultNote(id, `api/recordings/${id}`).catch((e) => {
+    console.error(`[api/recordings/${id}] 노트북 변경 후 vault 재생성 실패`, e)
+  })
+
+  return NextResponse.json({ ok: true, recording: { id, notebookId } })
 }
 
 /**

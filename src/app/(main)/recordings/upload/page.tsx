@@ -5,20 +5,49 @@
  * 전송 후 생성된 recording id로 `/recordings/[id]`로 이동해 전사 진행률을 이어서 본다.
  * "화자 수(선택)" 필드는 analyst 권장 사항(task-002 산출물3) — 알고 있으면 diarization
  * 정확도가 가장 크게 오른다.
+ *
+ * "노트북(선택)"은 task-031 §2-B — `POST /api/recordings`는 처음부터 `notebookId`를 받고
+ * 소유권 검증까지 했는데(task-011 항목6) 이 화면이 보내지 않아 업로드 시점에 노트북을
+ * 고를 수단이 없었다. 서버는 그대로 두고 UI만 채운 변경이다.
  */
 import { useRouter } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import BackLink from '@/components/nav/BackLink'
 import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+
+interface NotebookOption {
+  id: string
+  name: string
+}
 
 export default function RecordingUploadPage() {
   const router = useRouter()
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [numSpeakers, setNumSpeakers] = useState('')
+  const [notebookId, setNotebookId] = useState('')
+  const [notebooks, setNotebooks] = useState<NotebookOption[]>([])
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    async function loadNotebooks() {
+      try {
+        const res = await fetch('/api/notebooks', { cache: 'no-store' })
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; notebooks?: NotebookOption[] }
+        if (!cancelled && data.ok && data.notebooks) setNotebooks(data.notebooks)
+      } catch {
+        // 노트북은 선택 입력이라 목록 조회가 실패해도 업로드 자체는 계속 가능해야 한다
+        // (`knowledge/new`·`KnowledgeDetail`과 같은 정책). 나중에 상세 화면에서 지정할 수 있다.
+      }
+    }
+    void loadNotebooks()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -34,6 +63,8 @@ export default function RecordingUploadPage() {
       form.append('file', file)
       if (title.trim()) form.append('title', title.trim())
       if (numSpeakers.trim()) form.append('numSpeakers', numSpeakers.trim())
+      // 값이 있을 때만 보낸다 — `(없음)`은 빈 문자열이고, 서버는 필드가 없으면 미지정으로 처리한다.
+      if (notebookId) form.append('notebookId', notebookId)
 
       const res = await fetch('/api/recordings', { method: 'POST', body: form })
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string }
@@ -75,6 +106,22 @@ export default function RecordingUploadPage() {
             onChange={(e) => setTitle(e.target.value)}
             placeholder="비워두면 파일명을 사용합니다"
           />
+        </label>
+
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-fg-muted">노트북 (선택)</span>
+          <select
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+            value={notebookId}
+            onChange={(e) => setNotebookId(e.target.value)}
+          >
+            <option value="">(없음)</option>
+            {notebooks.map((nb) => (
+              <option key={nb.id} value={nb.id}>
+                {nb.name}
+              </option>
+            ))}
+          </select>
         </label>
 
         <label className="flex flex-col gap-1 text-sm">

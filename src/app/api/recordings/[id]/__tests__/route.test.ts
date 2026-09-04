@@ -7,12 +7,23 @@
  *  - 연쇄 정리: 오디오 파일 디렉터리 실삭제 + vault 노트 제거 + Qdrant 청크 제거 호출.
  *  - TRANSCRIBING 정책: 처리 중이어도 삭제를 허용한다(정책 고정 — 근거는 route.ts 주석).
  *  - 부분 실패: vault/KB 정리가 실패해도 응답은 성공(fire-and-forget 계약).
+ *
+ * task-031 §2-A QA — `PATCH /api/recordings/[id]` 회귀 테스트(Reviewer가 남긴 유일한 지적:
+ * 신규 PATCH에 테스트가 하나도 없었음). `POST /api/recordings`의 notebookId 소유권 테스트
+ * (`../../__tests__/route.test.ts`)와 같은 방식을 따른다.
+ *
+ *  - S1: 타 사용자 녹음 소유권(IDOR) — 404, 스코프 조회 확인.
+ *  - S2: 타 사용자 노트북으로 이동 시도 — 400, 미존재 노트북과 완전히 같은 응답(존재 여부 비노출).
+ *  - S3: notebookId 키 없음(400) vs 명시적 null(해제 성공) — undefined/null 구분.
+ *  - S4: notebookId 외 필드(title/status/userId)는 무시된다.
+ *  - S5: 정상 지정 성공 — {id, userId} 스코프 쓰기.
  */
 jest.mock('@/lib/auth', () => ({ auth: jest.fn() }))
 
 jest.mock('@/lib/db', () => ({
   prisma: {
-    recording: { findUnique: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn() },
+    recording: { findUnique: jest.fn(), findFirst: jest.fn(), deleteMany: jest.fn(), updateMany: jest.fn() },
+    notebook: { findFirst: jest.fn() },
   },
 }))
 
@@ -20,6 +31,7 @@ jest.mock('@/lib/storage', () => ({ getRecordingDir: jest.fn() }))
 jest.mock('@/lib/vault/noteBuilder', () => ({ removeRecordingNoteFile: jest.fn() }))
 jest.mock('@/lib/ai/kbSync', () => ({ deleteRecordingFromKb: jest.fn() }))
 jest.mock('@/lib/recordings/orphanCleanup', () => ({ sweepRecordingOrphans: jest.fn() }))
+jest.mock('@/lib/recordings/derivatives', () => ({ regenerateRecordingVaultNote: jest.fn() }))
 
 import os from 'node:os'
 import path from 'node:path'
@@ -31,7 +43,8 @@ import { getRecordingDir } from '@/lib/storage'
 import { removeRecordingNoteFile } from '@/lib/vault/noteBuilder'
 import { deleteRecordingFromKb } from '@/lib/ai/kbSync'
 import { sweepRecordingOrphans } from '@/lib/recordings/orphanCleanup'
-import { DELETE, GET } from '../route'
+import { regenerateRecordingVaultNote } from '@/lib/recordings/derivatives'
+import { DELETE, GET, PATCH } from '../route'
 
 const SESSION = { user: { id: 'user-1', email: 'owner@example.com', name: null, role: 'OWNER' } }
 
@@ -355,4 +368,188 @@ describe('GET /api/recordings/[id] — §9-D sweep 경로', () => {
     expect(prisma.recording.findUnique).toHaveBeenCalledTimes(2)
   })
 
+})
+
+describe('PATCH /api/recordings/[id] — 노트북 소속 변경(task-031 §2-A)', () => {
+  const OWN_NOTEBOOK = { id: 'nb-mine', userId: 'user-1' }
+
+  function makePatchRequest(body: unknown): NextRequest {
+    return new NextRequest('http://localhost/api/recordings/rec-1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  }
+
+  function callPatch(id = 'rec-1', body: unknown = { notebookId: null }) {
+    return PATCH(makePatchRequest(body), { params: Promise.resolve({ id }) })
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    ;(auth as jest.Mock).mockResolvedValue(SESSION)
+    // 기본값: 현재 소속 없음. notebookId를 바꾸는 개별 테스트가 필요하면 오버라이드한다.
+    ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ notebookId: null })
+    ;(prisma.recording.updateMany as jest.Mock).mockResolvedValue({ count: 1 })
+    ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(null)
+    ;(regenerateRecordingVaultNote as jest.Mock).mockResolvedValue(undefined)
+  })
+
+  test('세션이 없으면 401이고 DB에 손대지 않는다', async () => {
+    ;(auth as jest.Mock).mockResolvedValue(null)
+
+    const res = await callPatch('rec-1', { notebookId: null })
+
+    expect(res.status).toBe(401)
+    expect(prisma.recording.findFirst).not.toHaveBeenCalled()
+    expect(prisma.recording.updateMany).not.toHaveBeenCalled()
+  })
+
+  describe('S1 — 타 사용자 녹음 소유권(IDOR)', () => {
+    test('대상 Recording이 요청자 소유가 아니면(스코프 조회 null) 404이고 어떤 쓰기도 실행하지 않는다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(null)
+
+      const res = await callPatch('rec-of-other-user', { notebookId: null })
+      const body = (await res.json()) as { ok: boolean; error: string }
+
+      expect(res.status).toBe(404)
+      expect(body).toEqual({ ok: false, error: 'not found' })
+      expect(prisma.recording.updateMany).not.toHaveBeenCalled()
+    })
+
+    // 변이 검증 대상 #1 — route.ts의 findFirst where에서 userId를 빼면 이 테스트가 FAIL해야 한다.
+    test('조회 쿼리가 userId로 스코프된다(타 사용자 리소스 도달 자체를 차단)', async () => {
+      await callPatch('rec-42', { notebookId: null })
+
+      expect(prisma.recording.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'rec-42', userId: 'user-1' } }),
+      )
+    })
+
+    test('존재하지 않는 id도 타 사용자 소유와 완전히 같은 404 본문을 돌려준다(존재 여부 비노출)', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(null)
+      const missing = await callPatch('does-not-exist', { notebookId: null })
+      const missingBody = await missing.json()
+
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue(null)
+      const foreign = await callPatch('rec-of-other-user', { notebookId: null })
+      const foreignBody = await foreign.json()
+
+      expect(missing.status).toBe(foreign.status)
+      expect(missingBody).toEqual(foreignBody)
+    })
+  })
+
+  describe('S2 — 타 사용자 노트북으로 이동 시도(존재 여부 비노출)', () => {
+    test('notebookId가 요청자 소유가 아니면(findFirst null) 400이고 쓰기가 실행되지 않는다', async () => {
+      ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(null)
+
+      const res = await callPatch('rec-1', { notebookId: 'nb-other-user' })
+      const body = (await res.json()) as { ok: boolean; error: string }
+
+      expect(res.status).toBe(400)
+      expect(body.error).toBe('notebookId가 존재하지 않습니다')
+      expect(prisma.recording.updateMany).not.toHaveBeenCalled()
+    })
+
+    test('notebookId 조회도 userId로 스코프된다', async () => {
+      await callPatch('rec-1', { notebookId: 'nb-x' })
+
+      expect(prisma.notebook.findFirst).toHaveBeenCalledWith({ where: { id: 'nb-x', userId: 'user-1' } })
+    })
+
+    test('존재하지 않는 notebookId와 타 사용자 소유 notebookId가 완전히 같은 응답을 돌려준다(존재 여부 비노출)', async () => {
+      // 실제 DB에서도 "존재하지 않음"과 "다른 사용자 소유"는 {id, userId} 스코프 조회에서
+      // 똑같이 null로 나온다(위 S2 첫 테스트가 그 스코프 자체를 확인) — 그 결과 응답이
+      // 완전히 같아짐을 여기서 직접 비교한다.
+      ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(null)
+      const missing = await callPatch('rec-1', { notebookId: 'nb-does-not-exist' })
+      const missingBody = await missing.json()
+
+      ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(null)
+      const foreign = await callPatch('rec-1', { notebookId: 'nb-belongs-to-other-user' })
+      const foreignBody = await foreign.json()
+
+      expect(missing.status).toBe(foreign.status)
+      expect(missingBody).toEqual(foreignBody)
+    })
+  })
+
+  describe('S3 — notebookId 키 없음(400) vs 명시적 null(해제 성공) 구분', () => {
+    // 변이 검증 대상 #2 — route.ts가 `raw ?? null` 류로 undefined/null을 뭉개면 이 테스트가
+    // FAIL해야 한다(키 없음이 조용히 해제로 처리되면 안 됨).
+    test('body에 notebookId 키가 없으면 400이고 쓰기가 실행되지 않는다', async () => {
+      const res = await callPatch('rec-1', {})
+      const body = (await res.json()) as { ok: boolean; error: string }
+
+      expect(res.status).toBe(400)
+      expect(body.error).toBe('notebookId는 필수입니다')
+      expect(prisma.recording.updateMany).not.toHaveBeenCalled()
+    })
+
+    test('notebookId: null이면(키는 있음) 400이 아니라 200으로 해제가 성공한다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ notebookId: 'nb-was-here' })
+
+      const res = await callPatch('rec-1', { notebookId: null })
+      const body = (await res.json()) as { ok: boolean; recording: { notebookId: string | null } }
+
+      expect(res.status).toBe(200)
+      expect(body.ok).toBe(true)
+      expect(body.recording.notebookId).toBeNull()
+      expect(prisma.recording.updateMany).toHaveBeenCalledWith({
+        where: { id: 'rec-1', userId: 'user-1' },
+        data: { notebookId: null },
+      })
+    })
+  })
+
+  describe('S4 — notebookId 외 필드는 무시된다', () => {
+    test('title·status·userId를 함께 보내도 updateMany의 data엔 notebookId만 실린다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ notebookId: null })
+      ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(OWN_NOTEBOOK)
+
+      const res = await callPatch('rec-1', {
+        notebookId: 'nb-mine',
+        title: '악의적 제목 변조 시도',
+        status: 'FAILED',
+        userId: 'attacker-id',
+      })
+
+      expect(res.status).toBe(200)
+      expect(prisma.recording.updateMany).toHaveBeenCalledTimes(1)
+      const call = (prisma.recording.updateMany as jest.Mock).mock.calls[0][0] as { data: Record<string, unknown> }
+      expect(call.data).toEqual({ notebookId: 'nb-mine' })
+      expect(Object.keys(call.data)).toEqual(['notebookId'])
+    })
+  })
+
+  describe('S5 — 정상 지정 성공', () => {
+    test('자기 노트북으로 이동하면 200이고 DB 쓰기가 {id, userId} 스코프로 나간다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ notebookId: null })
+      ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(OWN_NOTEBOOK)
+
+      const res = await callPatch('rec-1', { notebookId: 'nb-mine' })
+      const body = (await res.json()) as { ok: boolean; recording: { id: string; notebookId: string } }
+
+      expect(res.status).toBe(200)
+      expect(body).toEqual({ ok: true, recording: { id: 'rec-1', notebookId: 'nb-mine' } })
+      expect(prisma.recording.updateMany).toHaveBeenCalledWith({
+        where: { id: 'rec-1', userId: 'user-1' },
+        data: { notebookId: 'nb-mine' },
+      })
+      // 파생물(vault 노트만, KB 재색인 없음) 재생성이 트리거된다.
+      expect(regenerateRecordingVaultNote).toHaveBeenCalledWith('rec-1', 'api/recordings/rec-1')
+    })
+
+    test('값이 바뀌지 않으면(이미 그 노트북) 쓰기와 파생물 재생성을 건너뛴다', async () => {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({ notebookId: 'nb-mine' })
+      ;(prisma.notebook.findFirst as jest.Mock).mockResolvedValue(OWN_NOTEBOOK)
+
+      const res = await callPatch('rec-1', { notebookId: 'nb-mine' })
+
+      expect(res.status).toBe(200)
+      expect(prisma.recording.updateMany).not.toHaveBeenCalled()
+      expect(regenerateRecordingVaultNote).not.toHaveBeenCalled()
+    })
+  })
 })
