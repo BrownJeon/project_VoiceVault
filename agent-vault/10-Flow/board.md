@@ -48,12 +48,18 @@ tags:
 
 ## Doing
 
-- **B-1 실기기(갤럭시 S26 플러스) 육안 확인** 🟠 → [[task-030-b1-device-verification]]
-  **2026-09-04: 점검표 작성·사용자 공유 완료, 사용자 순회 대기.**
-  라운드 A~D 확인 항목을 **앱 동선 순서(구간 1~8)로 재편성**한 27항목 현장 점검표.
-  ★ 9건은 정적 분석이 **원리적으로 불가능**한 항목(네이티브 위젯·스크롤 점프 추정치·터치 hover·
-  회선 의존 타임아웃 등). 결과는 artifact `db`에 저장되고 Leader가 `read_db`로 수집한다.
-  → https://claude.ai/code/artifact/209d6908-15d9-4f3a-b872-6213370aa62b
+- **B-1 실기기 육안 확인 → 1차 순회 완료** 🟠 → [[task-030-b1-device-verification]]
+  **2026-09-04: 사용자 순회 완료. 28항목 중 통과 20 · 실패 4 · 해당없음 4.**
+  실패 4건은 [[task-031-b1-failures]]로 분리. F3·F4(공유 2건)는 **오탐**으로 확정돼 점검표를
+  고쳐 재발행했다(재검증 대기). `cite-chip`·`native-select` 재검증도 함께 대기.
+
+- **B-1 실패건 수정** 🔴 → [[task-031-b1-failures]]
+  - **F1 분석 타임아웃** — 라이브 `Analysis FAILED 437s`. `glm-4.7-flash`가 추론 모델인데
+    `llmClient.ts:178`에 토큰 상한이 없어 thinking이 예산을 잡아먹는다. **백로그 C-1(24k 절단)과
+    묶어서 결정해야 한다.**
+  - **F2 Ask 동기경로** — 화면 이탈 시 요청 중단, `QaThread` 0건. **백로그 C-2에서 Ask만 분리해
+    이 라운드로 승격**(mindmap·share는 C-2에 남는다).
+  - 현재 단계: **Analyst 판정 진행 중**(Fable 사용량 한도로 중단 → Opus 대체) → Developer → Reviewer → QA
 
 ## Review
 
