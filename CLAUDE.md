@@ -11,7 +11,7 @@
 | 프론트엔드·API | Next.js 16 (App Router) + TypeScript + Tailwind v4 |
 | 데이터베이스 | MariaDB (NAS, Prisma 6) |
 | 인증 | Google OAuth(`shared/auth-oauth` 코어 재사용) + httpOnly 쿠키 세션 + 초대코드 게이트(env `SIGNUP_INVITE_CODE`) |
-| 메인 LLM | home-m4-api `/v1/chat` (Ollama: llama3/llama3.3/glm-4.7-flash) — Claude CLI 구독 미사용 |
+| 메인 LLM | home-m4-api `/v1/chat` (Ollama, `AI_API_MODEL` 기본 **`qwen2.5:14b-instruct`**) — Claude CLI 구독 미사용. `glm-4.7-flash`는 추론(thinking) 모델이라 570초 천장 안에 못 끝내 2026-09-04 교체(task-034), `llama3.3`(70.6B/42.5GB)은 M4 24GB RAM 초과로 **사용 불가** |
 | STT+화자분리 | WhisperX(faster-whisper)+pyannote.audio 3.x, 상시구동 FastAPI(`whisper-service/`, 127.0.0.1:8090) |
 | 지식저장 | MariaDB(운영데이터) + `files/voicevault/knowledge-vault/`(Obsidian 마크다운, 단방향 파생 뷰) |
 | Ask Q&A 검색 | home-m4-api `/v1/kb/docs.voicevault/search` (Qdrant, bge-m3) |

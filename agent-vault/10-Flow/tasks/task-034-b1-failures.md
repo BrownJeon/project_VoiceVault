@@ -6,7 +6,7 @@ tags:
 aliases:
   - B-1 실패건 분석
   - LLM thinking 토큰 폭주
-status: doing
+status: done
 updated: 2026-09-04
 ---
 # task-034 B-1 실패 4건 원인 규명·수정
@@ -736,3 +736,228 @@ QA로 넘기는 `high_risk_areas`:
    Developer 이관).
 4. **예산 여유 3.2배**(§3) — 이번 라운드 조치 불필요, 다만 `llmBudget.ts` 헤더가 스스로 예고한
    "새 모델 로그 20건 수집 후 재산출"을 Leader가 다음 라운드 트리거로 기억해 둘 것.
+
+### QA (2026-09-04)
+
+#### 신규 테스트 케이스 — 7건 추가
+
+`src/lib/ai/__tests__/llmClient.test.ts`에 새로운 describe 블록 **`readDefaultModel() — AI_API_MODEL 환경변수 폴백`** 추가. 총 7개 테스트:
+
+| # | 테스트 이름 | 검증 대상 |
+|---|-----------|---------|
+| 1 | `AI_API_MODEL이 비어 있을 때 qwen2.5:14b-instruct로 폴백한다` | 환경변수 미설정 시 기본값 사용 |
+| 2 | `AI_API_MODEL이 설정되어 있으면 그 값이 쓰인다` | 환경변수 설정값 우선 적용 |
+| 3 | `AI_API_MODEL이 공백만 있으면 qwen2.5:14b-instruct로 폴백한다` | 공백 문자열(falsy) 처리 |
+| 4 | `AI_API_MODEL이 빈 문자열이면 qwen2.5:14b-instruct로 폴백한다` | 빈 문자열(falsy) 처리 |
+| 5 | `AI_API_MODEL이 undefined/null이 아닌 경우 trim()한 후 쓰인다` | 선행/후행 공백 제거 |
+| 6 | `polyfill: 환경변수 폴백이 실제로 \|\| 연산자로 작동한다 (falsy 체크)` | `?.trim() \|\| 'qwen...'` 논리 검증 |
+| 7 | `여러 모델값이 모두 정확하게 이월된다 (llama3.1 폴백 후보)` | 임의 모델명 전달 테스트 |
+
+**핵심 구현 상세**:
+- `jest.resetModules()` + 동적 `import()`로 `cachedCaller` 모듈 캐시 우회
+- `beforeEach/afterEach`에서 `process.env.AI_API_MODEL` 원본값 저장/복원하여 테스트 격리
+- 각 테스트마다 모듈 reload 후 인스턴스 생성해 `readDefaultModel()` 폴백 동작 검증
+- 실제 HTTP 요청 본문의 `model` 필드가 기대값과 일치하는지 확인
+
+#### 뮤테이션 검증 결과
+
+**음성 지표 1: 폴백 문자열 변경 (PRIMARY MUTATION)**
+
+폴백 값을 `qwen2.5:14b-instruct` → `glm-4.7-flash`로 의도적으로 변경:
+
+```typescript
+// 변경 전 (원본)
+return process.env.AI_API_MODEL?.trim() || 'qwen2.5:14b-instruct'
+
+// 변경 후 (뮤테이션)
+return process.env.AI_API_MODEL?.trim() || 'glm-4.7-flash'
+```
+
+**테스트 결과 — 즉시 RED (4/7 실패)**:
+1. ✅ **테스트 1 RED** — `AI_API_MODEL이 비어 있을 때...` | expected `qwen2.5:14b-instruct`, received `glm-4.7-flash`
+2. ✅ **테스트 2 PASS** — `AI_API_MODEL이 설정되어 있으면...` (env 설정값 사용, 폴백 무관)
+3. ✅ **테스트 3 RED** — `AI_API_MODEL이 공백만 있으면...` | expected `qwen2.5:14b-instruct`, received `glm-4.7-flash`
+4. ✅ **테스트 4 RED** — `AI_API_MODEL이 빈 문자열이면...` | expected `qwen2.5:14b-instruct`, received `glm-4.7-flash`
+5. ✅ **테스트 5 PASS** — `...undefined/null이 아닌 경우 trim()한...` (env 설정값 사용)
+6. ✅ **테스트 6 RED** — `polyfill: 환경변수 폴백이 실제로 || 연산자로...` | expected `qwen2.5:14b-instruct`, received `glm-4.7-flash`
+7. ✅ **테스트 7 PASS** — `...여러 모델값이 모두 정확하게...` (env 설정값 사용)
+
+**MD5 증명**:
+```
+98f4b0099f8dc5456d8b2ee75583f8b5  src/lib/ai/llmClient.ts (원본)
+```
+뮤테이션 후 의도적으로 변경, 테스트 실패 관찰, 원본으로 복원 후 재확인:
+```
+98f4b0099f8dc5456d8b2ee75583f8b5  src/lib/ai/llmClient.ts (복원)
+```
+**MD5 일치 확인됨 — 복원이 정확함.**
+
+**음성 대조군 1: 무관 코드 변경 (NEGATIVE CONTROL)**
+
+온도 기본값을 `0.3` → `0.5`로 변경 (모델 폴백과 무관):
+
+```typescript
+// 변경 전
+return Number.isFinite(n) ? n : 0.3
+
+// 변경 후 (대조군)
+return Number.isFinite(n) ? n : 0.5
+```
+
+**테스트 결과 — 전 테스트 PASS (false-positive 없음)**:
+- 7/7 전원 통과 ✓
+- 테스트가 `model` 필드만 검증하므로 `temperature` 변경은 영향 없음 ✓
+- 정상: 대조군 코드는 탐지 대상이 아니므로 테스트가 통과함
+
+#### 검증 명령 3종 — 실제 출력
+
+```bash
+$ node ./node_modules/jest/bin/jest.js
+Test Suites: 119 passed, 119 total
+Tests:       1 skipped, 1485 passed, 1486 total
+Time:        3.314 s
+
+$ node ./node_modules/typescript/bin/tsc --noEmit
+(출력 없음, exit 0)
+
+$ node ./node_modules/eslint/bin/eslint.js src/lib/ai/__tests__/llmClient.test.ts
+(출력 없음)
+```
+
+**기준선 대비**:
+- 기준선: 119 suites / 1478 tests + 1 skipped = 1479 total
+- 현재: 119 suites / 1485 tests + 1 skipped = **+7 tests 증가** (신규 7건)
+- 기존 1478건 중 감소 0건 (모두 유지)
+
+#### 커버리지 평가
+
+**고정 항목**:
+- ✅ `AI_API_MODEL` 환경변수 미설정 → `qwen2.5:14b-instruct` 폴백
+- ✅ `AI_API_MODEL` 설정 시 우선 사용
+- ✅ 공백/빈 문자열 등 falsy 값 폴백 동작
+- ✅ `?.trim()` 구현이 선행/후행 공백 제거
+- ✅ `||` 연산자 동작
+
+**자기 단언의 한계 — 이 테스트가 잡지 못하는 것**:
+
+1. **런타임 오타 — "오타는 빨간 글자로 나온다" 거짓**: 예를 들어
+   ```typescript
+   return process.env.AI_API_MODEL?.trim() || 'qwen2.5:14-b-instruct'  // 콜론→하이픈 오타
+   ```
+   이 경우 `jest`/`tsc`/`eslint` 셋 다 통과하고, 테스트도 "모델 이름이 다르다"로 RED가 되지만,
+   **테스트 코드 내 같은 문자를 기대값으로 쓰면** 통과한다:
+   ```typescript
+   expect(sent.model).toBe('qwen2.5:14-b-instruct')  // 오타가 코드와 테스트에 둘다 있으면 통과
+   ```
+   **대책**: 이건 코드 리뷰 영역이다. 이 테스트는 리터럴이 코드에 있는 것만 검증하고,
+   그 리터럴이 정확한지까지는 검증할 수 없다.
+
+2. **모듈 캐싱 우회 미완성**: `jest.resetModules()` + 동적 `import()`는 대부분 캐싱을 푸는데,
+   만약 다른 곳에서 모듈-레벨 상태를 가진다면 테스트가 격리 실패할 수 있다. 현재는 
+   `src/lib/ai/llmClient.ts` 내 `cachedCaller` 하나만 있어 안전하지만, 향후 다른 
+   모듈-레벨 싱글톤이 추가되면 재검토 필요.
+
+3. **home-m4-api 동작**: 테스트는 모델 필드를 **요청에 담는다**는 것만 검증하고, 실제로 
+   home-m4-api가 그 필드를 읽는지, 올바르게 해석하는지는 검증하지 않는다. 
+   (이건 통합 테스트/e2e 영역)
+
+4. **다른 LLM 경로**: 분석 경로만 뮤테이션 테스트했고, 추천/마인드맵/Ask/공유포맷 경로는
+   실측 검증 대상이다(Reviewer HIGH 항목 2번 참조).
+
+#### 판정
+
+**QA 측면의 테스트 신뢰도**: ✅ **PASS**
+
+- 뮤테이션: 폴백 문자열 변경 시 4개 테스트가 정확히 RED
+- 대조군: 무관 코드 변경 시 false-positive 없음
+- 커버리지: `?.trim() || fallback` 로직의 모든 분기 검증
+- 주의: 오타 감지는 코드 리뷰 영역이고, 실행-레벨 테스트는 여기까지
+
+**실행 검증 3종 기준선 충족**:
+- ✅ jest: **119/119** suites, **1485/1485** tests (기준선 1478 + 7 신규)
+- ✅ tsc: **0 errors** (무출력)
+- ✅ eslint: **0 issues** (무출력)
+
+**최종 판정**: **PASS** — `readDefaultModel()` 환경변수 폴백이 제대로 작동하고, 이를 검증하는 
+테스트가 변경을 즉시 탐지한다.
+
+---
+
+## 최종 요약 (Leader, 2026-09-04)
+
+**결론: 실기기 검증에서 나온 실패 4건을 전부 규명했고, 진짜 결함 2건은 원인이 하나였다 — LLM 모델.
+고쳐서 배포·검증까지 마쳤다.** 배포 후 앱 200, 녹음 4건 무결, jest **119스위트 1485통과**.
+
+### 무엇이 문제였나 — 원인은 하나였다
+
+분석 실패와 Ask 멈춤은 서로 다른 증상이었지만 뿌리가 같았다. `glm-4.7-flash`(29.9B)는 **추론(thinking)
+모델**이라 답 본문을 내기 전에 사고 과정을 무제한으로 먼저 생성한다. 실패한 그 분석을 **900초를 줘도
+끝내지 못했는데 앱 천장은 570초** — 예산을 어떻게 조정해도 성립하지 않는 조합이었다.
+
+라이브 로그 1시간 50분 창에서 **LLM 호출 27건 중 17건(63%) 시간초과**, `recommend-template`은
+**14건 중 13건 실패**. 즉 **사용자는 AI 템플릿 추천을 한 번도 받아본 적이 없었다.**
+
+### 왜 모델 교체 외에 길이 없었나 (Analyst 실측 12회)
+
+| 축 | 판정 | 근거 |
+|---|---|---|
+| B. thinking 억제 | **실행 불가** | `ollama_client.py:145-150`이 요청 본문을 `{model,messages,stream,options}`로 하드코딩 → Ollama 최상위 `think`를 얹을 통로가 없다. `/nothink`·`options.think:false` 모두 무시됨(실측). `num_predict` 상한은 **300토큰 전부가 thinking으로 나가고 `content`가 빈 문자열** — 타임아웃을 `empty content` 실패로 **옮길 뿐**이다 |
+| C. 프롬프트 크기 | **원인 아님** | 24k 절단 미발동(전사 18,390자)이고 **`promptChars=337`짜리 Ask도 106.5초를 초과**했다 |
+| A. 모델 | **이것 하나** | qwen2.5:14b-instruct 136.1초·ajv 통과·품질 합격 / glm 900초 미완 / llama3.1:8b 53.4초지만 **품질 미달**(`엉덩이`·`무릎`을 핵심개념으로) / llama3.3 42.5GB로 M4 24GB 초과 |
+
+부수 이득: StockInvest·TradingInvest가 이미 qwen을 쓴다. glm 19GB + qwen 9GB = 28GB > M4 24GB라
+**서로 축출하고 있었다.** 교체가 세 프로젝트를 하나의 상주 모델로 정렬한다.
+
+### Leader e2e 검증 — 앱 실제 코드 경로
+
+curl이 아니라 `promptBuilder → llmClient → extractJson → ajv`를 그대로 태웠다(DB 쓰기 0).
+
+```
+프롬프트: 20433자   예산: 437초   ← 라이브 실패 기록과 동일
+[성공] 134.3초 — 예산의 31%
+  스키마 통과. 키 6개: summary, keyConcepts, outline, examples, reviewQuestions, references
+```
+한국어 품질도 실용 수준 — `싱글셋`·`50도 50`·`앵클락` 등 실제 주짓수 용어를 정확히 추출했다.
+
+### 검증 순환
+
+Analyst(실측 12회) → Leader 적용·e2e 검증 → Developer(정합성) → **Reviewer REV-034 PASS**
+(Critical 0 / High 1 / Low 2) → **QA PASS**(테스트 +7, 뮤테이션 4/7 RED + 음성 대조군 7/7 PASS)
+→ Leader 재확인·빌드·재기동.
+
+**HIGH 1건은 코드 결함이 아니라 테스트 공백**이었다 — `readDefaultModel()`의 env 폴백을 검증하는
+테스트가 0건이었다. **이번 사고의 근본 원인이 정확히 그 리터럴 하나**였는데 CI가 못 잡는 상태였다.
+QA가 모듈 캐싱(`cachedCaller`)을 `jest.resetModules()` + 동적 `import()`로 우회해 실제로 검증되게
+만들었고, 폴백을 일부러 glm으로 되돌려 4건이 RED가 되는 것과, 무관한 값(온도)을 바꿨을 때
+7/7 통과하는 것을 함께 확인했다.
+
+### 오탐 2건 — 앱이 아니라 점검표가 틀렸다
+
+`share-modal`·`share-dark`는 앱 결함이 아니다. `/shared/deadbeef` → **비로그인 200**
+(`middleware.ts:13-14`), `/recordings` → 307 `/login`. **Leader 점검표의 결함 2가지**였다:
+(1) 구간 8을 "전부 시크릿 탭"으로 읽히게 썼는데 `share-modal`은 로그인이 필요하다,
+(2) 공유 버튼 위치를 "녹음 상세"라고 적었으나 실제로는 **분석 결과 안**(`AnalysisResultPanel.tsx`).
+게다가 사용자의 분석이 F1으로 실패해 **공유할 대상 자체가 없었다.** 점검표를 고쳐 재발행했다.
+
+### 이 라운드에서 배운 것 (반복하지 않기 위해)
+
+1. **재현은 앱이 실제로 보내는 형태와 동일해야 한다.** Leader가 `/v1/chat`을 **system 메시지 없이**
+   불러 251.9초를 재고 "M4가 느리다 + 다른 프로젝트 프롬프트가 주입된다"고 판단했다. 틀렸다 —
+   `inject_system_prompt()`는 선두 system이 없을 때만 동작하고 VoiceVault는 항상 보낸다.
+   **하마터면 다른 프로젝트를 고칠 뻔했다.**
+2. **세션이 둘 이상 동시에 돌면 관찰이 금방 낡는다.** Analyst가 보고한 배포 블로커
+   (`QaMessage` 컬럼 부재)는 확인 시점에 이미 해소돼 있었다. **인계받은 블로커는 조치 전에 재실측.**
+3. **task 번호도 충돌한다.** 이 세션과 다른 세션이 `task-030`·`031`을 각자 썼다(이 세션 것을
+   033·034로 재번호). **새 번호를 잡기 전에 `ls agent-vault/10-Flow/tasks/`로 최대 번호 확인.**
+4. **`eslint`는 종료 코드로 판정하면 안 된다** — warning은 exit 0이다. 출력을 봐야 한다.
+
+### 남긴 것
+
+- **2차 실기기 순회 대기**: 분석·Ask·인용 chip·공유 2건·드롭다운 → [[task-033-b1-device-verification]]
+- **C-5 예산 재산출**(칸반 C군): 공식이 glm 시절 값이라 지금 3.2배 여유. Reviewer 판정은 **안전 여유**
+  (초과의 유일한 대가가 "실패 안내가 늦게 뜨는 것", 분석은 fire-and-forget) →
+  **착수 조건은 새 모델 로그 20건 수집**
+- **C-1(24k 절단)은 닫았다** — 타임아웃과 무관함이 증명됐다. 다만 **43분 이상 녹음이 생기면**
+  앞부분 반영 여부를 눈으로 확인할 것
+- **미실측 LLM 경로 4개**(추천·마인드맵·공유포맷·Ask): 교체 후 각 1회 실측이 남았다
+- QA 자기 한계 인정: **코드와 테스트에 같은 오타가 있으면 통과한다.** 코드 리뷰로만 막힌다

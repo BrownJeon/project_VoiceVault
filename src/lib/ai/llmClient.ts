@@ -104,8 +104,35 @@ function readApiKey(): string {
   return key
 }
 
+/**
+ * `AI_API_MODEL`이 비었을 때 쓰는 기본 모델.
+ *
+ * **`glm-4.7-flash`로 되돌리지 마라 — 추론(thinking) 모델이라 이 코드에서 못 쓴다(task-034).**
+ * 본문 전에 사고 과정을 먼저 생성하는데 `chat()`이 읽는 것은 `message.content`뿐이라
+ * (아래 `data?.message?.content` — `empty content from home-m4-api`를 던지는 그 줄) thinking에
+ * 쓴 시간은 **전부 버려진다**.
+ * 실측: 라이브에서 실패한 그 프롬프트(20,433자)를 read timeout **900초**로 다시 불러도 끝내
+ * 응답이 없었다(504). 앱의 절대 천장은 `LLM_MAX_TIMEOUT_MS`=570초이므로 **예산을 올려서 풀 수
+ * 있는 문제가 아니다.** 라이브 1시간 50분 창에서 `/v1/chat` 27건 중 **17건이 시간 초과**로
+ * 죽었고(`recommend-template`만 14건 중 13건), 그중에는 promptChars=337짜리도 있었다 —
+ * 프롬프트 크기가 아니라 모델이 원인이라는 뜻이다.
+ *
+ * thinking을 끌 통로도 없다: `options.think:false`도 `/nothink` 지시도 무시된다(home-m4-api가
+ * Ollama `/api/chat` 본문을 `{model,messages,stream,options}`로 하드코딩해 최상위 `think`를
+ * 실을 수 없고, `options`의 미지 키는 Ollama가 조용히 버린다). `options`에 `num_predict`를
+ * 걸어 잘라도 content가 빈 문자열로 나올 뿐이다 — 넣지 마라.
+ *
+ * 그래서 `qwen2.5:14b-instruct`(instruct·비추론)다. 같은 20,433자 프롬프트를 **136.1초**
+ * (해당 프롬프트 예산 436.5초의 31%)에 끝냈고 `extractJson`·ajv 통과, 한국어 품질도 합격이었다.
+ * 더 빠른 `llama3.1:8b`(53.4초)는 핵심개념으로 `엉덩이`·`무릎`을 뽑아 품질 미달이라 폴백
+ * 후보로만 남기고, `llama3.3`(70.6B/42.5GB)은 M4의 24GB RAM을 넘어 애초에 돌지 않는다.
+ *
+ * 부수 이유 — M4는 공유 서버다. StockInvest·TradingInvest가 이미 `qwen2.5:14b-instruct`를
+ * 쓰는데 glm 19GB + qwen 9GB = 28GB > 24GB라 서로를 축출하고 있었다. 이 기본값은 세 프로젝트를
+ * 하나의 상주 모델로 정렬한다.
+ */
 function readDefaultModel(): string {
-  return process.env.AI_API_MODEL?.trim() || 'glm-4.7-flash'
+  return process.env.AI_API_MODEL?.trim() || 'qwen2.5:14b-instruct'
 }
 
 function readDefaultTemperature(): number {

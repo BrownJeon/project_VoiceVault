@@ -264,3 +264,134 @@ describe('HomeM4ApiCaller.chat — 상한 외 실패는 감싸지 않는다', ()
     expect((err as Error).message).toContain('ECONNREFUSED')
   })
 })
+
+describe('readDefaultModel() — AI_API_MODEL 환경변수 폴백', () => {
+  // 모듈 캐싱 우회: cachedCaller가 모듈 수준에 캐싱되므로, process.env를 바꿔도
+  // 이미 만들어진 인스턴스가 재사용된다. jest.resetModules()로 전체 모듈을 reload하고
+  // 동적 import()로 새 instance를 얻어야 한다.
+
+  let originalEnv: string | undefined
+
+  beforeEach(() => {
+    originalEnv = process.env.AI_API_MODEL
+  })
+
+  afterEach(() => {
+    // 다른 테스트를 오염시키지 않도록 원래 값으로 복원
+    if (originalEnv !== undefined) {
+      process.env.AI_API_MODEL = originalEnv
+    } else {
+      delete process.env.AI_API_MODEL
+    }
+    jest.resetModules()
+  })
+
+  test('AI_API_MODEL이 비어 있을 때 qwen2.5:14b-instruct로 폴백한다', async () => {
+    delete process.env.AI_API_MODEL
+    jest.resetModules()
+
+    // 동적 import로 모듈을 새로 로드하면 cachedCaller가 초기화된다
+    const llmClient = await import('../llmClient')
+    const caller = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+
+    await caller.chat(MESSAGES)
+
+    expect(captured).toHaveLength(1)
+    const sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('qwen2.5:14b-instruct')
+  })
+
+  test('AI_API_MODEL이 설정되어 있으면 그 값이 쓰인다', async () => {
+    process.env.AI_API_MODEL = 'test-model-custom'
+    jest.resetModules()
+
+    const llmClient = await import('../llmClient')
+    const caller = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+
+    await caller.chat(MESSAGES)
+
+    expect(captured).toHaveLength(1)
+    const sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('test-model-custom')
+  })
+
+  test('AI_API_MODEL이 공백만 있으면 qwen2.5:14b-instruct로 폴백한다', async () => {
+    process.env.AI_API_MODEL = '   '
+    jest.resetModules()
+
+    const llmClient = await import('../llmClient')
+    const caller = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+
+    await caller.chat(MESSAGES)
+
+    expect(captured).toHaveLength(1)
+    const sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('qwen2.5:14b-instruct')
+  })
+
+  test('AI_API_MODEL이 빈 문자열이면 qwen2.5:14b-instruct로 폴백한다', async () => {
+    process.env.AI_API_MODEL = ''
+    jest.resetModules()
+
+    const llmClient = await import('../llmClient')
+    const caller = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+
+    await caller.chat(MESSAGES)
+
+    expect(captured).toHaveLength(1)
+    const sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('qwen2.5:14b-instruct')
+  })
+
+  test('AI_API_MODEL이 undefined/null이 아닌 경우 trim()한 후 쓰인다', async () => {
+    process.env.AI_API_MODEL = '  custom-model-with-spaces  '
+    jest.resetModules()
+
+    const llmClient = await import('../llmClient')
+    const caller = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+
+    await caller.chat(MESSAGES)
+
+    expect(captured).toHaveLength(1)
+    const sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('custom-model-with-spaces')
+  })
+
+  test('polyfill: 환경변수 폴백이 실제로 || 연산자로 작동한다 (falsy 체크)', async () => {
+    // 이 테스트는 구현이 process.env.AI_API_MODEL?.trim() || 'qwen2.5:14b-instruct'
+    // 임을 보증한다. undefined, null, '', '   ' 모두 falsy로 취급돼 폴백이 쓰인다.
+    process.env.AI_API_MODEL = ''
+    jest.resetModules()
+
+    const llmClient = await import('../llmClient')
+    // 직접 테스트는 불가능하지만(readDefaultModel은 비exported), 생성자 기본값 경유로만 가능
+    const caller1 = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+    await caller1.chat(MESSAGES)
+    let sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('qwen2.5:14b-instruct')
+
+    delete process.env.AI_API_MODEL
+    jest.resetModules()
+    captured = []
+
+    const llmClient2 = await import('../llmClient')
+    const caller2 = new llmClient2.HomeM4ApiCaller(origin, 'key-1')
+    await caller2.chat(MESSAGES)
+    sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('qwen2.5:14b-instruct')
+  })
+
+  test('여러 모델값이 모두 정확하게 이월된다 (llama3.1 폴백 후보)', async () => {
+    process.env.AI_API_MODEL = 'llama3.1:8b'
+    jest.resetModules()
+
+    const llmClient = await import('../llmClient')
+    const caller = new llmClient.HomeM4ApiCaller(origin, 'key-1')
+
+    await caller.chat(MESSAGES)
+
+    expect(captured).toHaveLength(1)
+    const sent = JSON.parse(captured[0].body)
+    expect(sent.model).toBe('llama3.1:8b')
+  })
+})
