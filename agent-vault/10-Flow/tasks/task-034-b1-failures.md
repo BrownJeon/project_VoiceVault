@@ -442,3 +442,297 @@ does not exist`**로 죽는 것을 확인했다. 이 상태로 task-032 코드�
 8. **부수 기록**: 측정 준비 중 `.env`를 node-local 미러로 `cp` 했는데 그쪽 `.env`가 NFS 원본을
    가리키는 **심볼릭 링크**여서 원본에 자기 자신을 덮어썼다. **내용 변화 없음**(1,281바이트·42줄
    유지, 링크 정상)이지만 mtime이 바뀌었다는 사실은 남긴다.
+
+### Developer (모델 정합성, 2026-09-04)
+
+> Leader가 `.env`를 이미 `qwen2.5:14b-instruct`로 바꾸고 실경로 e2e까지 끝낸 뒤의 **뒷정리**다.
+> 라이브는 이미 정상이고, 이 절이 막는 것은 **"`.env`가 유실되거나 새 환경에 배포되면 고장이
+> 되살아난다"** 하나다. `.env`는 열지도 고치지도 않았고, home-m4-api·`llmBudget` 상수·프롬프트
+> 절단·task-032 파일에는 손대지 않았다. LLM 호출 0회, DB 접근 0회.
+
+#### 고친 것 — 4곳
+
+| # | 파일:줄 | 무엇을 | 무엇으로 |
+|---|---|---|---|
+| 1 | `src/lib/ai/llmClient.ts:135` | `process.env.AI_API_MODEL?.trim() \|\| 'glm-4.7-flash'` | `… \|\| 'qwen2.5:14b-instruct'` |
+| 1b | `src/lib/ai/llmClient.ts:107-134` | (주석 없음) | `readDefaultModel` 위에 **"glm으로 되돌리지 마라"** 근거 주석 신설 |
+| 2 | `.env.example:40-42` | `AI_API_MODEL=glm-4.7-flash` | `AI_API_MODEL=qwen2.5:14b-instruct` + 위에 2줄 경고 주석 |
+| 3 | `CLAUDE.md:14` | `(Ollama: llama3/llama3.3/glm-4.7-flash)` | `(Ollama, AI_API_MODEL 기본 qwen2.5:14b-instruct)` + glm 교체 사유 + **`llama3.3`(70.6B/42.5GB)은 M4 24GB 초과로 사용 불가** 명시 |
+| 4 | `src/lib/ai/llmBudget.ts:22-26` · `104-119` | 헤더 §실측 데이터 표가 glm 데이터임을 명시하지 않음 | 표 제목 아래 **"이 표의 glm은 더 이상 현행 모델이 아니다"** 주석 + 헤더 끝에 **§모델 교체 후 실측**(3행 표) 신설 |
+
+**4번은 주석만이다 — 코드 라인은 한 줄도 바뀌지 않았다.** 증거:
+`git diff -U0 src/lib/ai/llmBudget.ts` 에서 `^[+-]`인 줄 중 ` *`(주석)이 아닌 것 **0건**.
+`LLM_BASE_TIMEOUT_MS`·`LLM_MS_PER_1K_PROMPT_CHARS`·`LLM_MAX_TIMEOUT_MS`·`resolveLlmTimeoutMs`
+전부 그대로다. 새 표에 **"이 3점으로 계수를 다시 쓰지 않는다"**는 문장을 함께 박아,
+다음 사람이 실측 1점으로 회귀를 갈아엎지 않게 했다(Analyst §5 지시 그대로).
+
+#### 폴백을 `qwen2.5:14b-instruct`로 정한 근거
+
+폴백은 **`.env`가 없을 때만** 쓰이는 값이다. 그래서 판단 기준은 "가장 좋은 모델"이 아니라
+**"설정이 사라졌을 때 앱이 어떤 상태로 서 있어야 하는가"**다. 그 관점에서 네 후보를 봤다.
+
+| 후보 | 20,433자 실측 | 폴백으로서의 판정 |
+|---|---|---|
+| **`qwen2.5:14b-instruct`** | **136.1초** · ajv PASS · 품질 합격 | **채택** |
+| `glm-4.7-flash` | **900초에도 미완(504)** | 앱 천장 570초 안에 **원리적으로 못 끝낸다**. 폴백이 이 값이면 "설정 유실 = 전 기능 마비"다 |
+| `llama3.1:8b` | 53.4초 · ajv PASS · **품질 미달**(`엉덩이`·`무릎`을 핵심개념으로) | 빠르지만 **조용히 나쁜 답**을 낸다. 실패보다 나쁠 수 있어 폴백에는 부적합 |
+| `llama3.3` | **M4 24GB 초과 — 실행 불가** | 후보 아님 |
+
+채택 이유 4가지:
+1. **폴백이 `.env`와 같아야 한다.** 다르면 "환경변수가 안 먹었다"를 로그에서 구분할 수 없다.
+   지금은 `model=qwen2.5:14b-instruct`가 찍히는데 값이 안 먹은 건지 먹은 건지 알 수 없는 대신,
+   **어느 쪽이든 정상 동작한다**는 더 강한 보장을 택했다.
+2. **예산 대비 3.2배 여유**(136.1초 vs 436.5초). 이 136.1초는 19GB 축출 + 9GB 적재를 포함한
+   **콜드 값**이라 워밍 상태는 이보다 낫다.
+3. **재시도를 안 탄다** — `extractJson` 1단계 통과 + ajv PASS. `runJsonAnalysis` 재시도가 돌면
+   `llmBudget` 헤더 §R2가 미해결로 남긴 "누적 600초 초과"를 실사용에서 만난다.
+4. **공유 서버 정합** — StockInvest·TradingInvest가 이미 같은 모델이고, glm 19GB + qwen 9GB =
+   28GB > M4 24GB라 지금까지 서로 축출하고 있었다. 폴백까지 같은 값이어야 정렬이 완성된다.
+
+#### 전수 확인 방법과 **도구 반증**
+
+"전수 확인했다"를 먼저 반증했다 — 도구가 못 보는 곳이 있는지부터 확인했다.
+
+**① grep 반증**: 알려진 양성(`AI_API_MODEL=glm-4.7-flash llama3.3 qwen2.5:14b-instruct`)을
+서로 다른 7개 위치에 심고 본 검색을 돌렸다 —
+`src/lib/`, `src/app/api/`, `prisma/`, `scripts/`, `public/`, `whisper-service/`,
+그리고 **점(dot) 디렉토리인 `.claude/`**. 확장자도 `.ts`/`.tsx`/`.md`/`.txt`/`.sh`/`.json`으로
+갈랐다. → **7/7 검출**. 이후 전부 삭제하고 `find -name '__canary_dev034*'` = **0건** 확인.
+
+본 검색:
+```
+grep -rniE --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git \
+     --exclude=package-lock.json "glm|llama|qwen|AI_API_MODEL" .
+```
+(`.env`는 열람 금지라 결과에서 제외. `agent-vault/`는 **이력**이므로 고치지 않는다 —
+과거 기록을 소급 수정하면 왜 바꿨는지가 사라진다.)
+
+**② eslint 반증**: 지시대로 종료 코드를 믿지 않았다. `no-unused-vars`(warning) +
+`no-explicit-any`(error)를 심은 임시 파일에 같은 명령을 돌려 **2 problems (1 error, 1 warning)**
+가 실제로 출력되는 것을 확인한 뒤, 본 파일에서 **출력이 비어 있음**을 근거로 판정했다.
+
+**③ tsc 반증**: `const x: number = "not a number"`를 심어 `TS2322`가 뜨는 것을 확인한 뒤
+본 실행의 무출력을 판정 근거로 삼았다. (두 canary 모두 삭제, `git status`로 확인)
+
+**남은 `glm` 문자열 — 전수 조사 결과와 그 처리**
+
+| 위치 | 처리 | 이유 |
+|---|---|---|
+| `src/lib/ai/llmClient.ts` 새 주석 · `src/lib/ai/llmBudget.ts:22`,`111` | **의도적으로 남김** | "왜 되돌리면 안 되는가"를 적으려면 모델명이 필요하다 |
+| `agent-vault/**` (ACTIVE·board·task-003/015/034·20-Log 다수) | **손대지 않음** | 이력 |
+| `src/lib/ai/__tests__/llmClient.test.ts:75`, `:150` | **손대지 않음** | 아래 |
+| `.env` | **열람·수정 안 함** | 범위 밖 |
+
+> ⚠️ **테스트 2곳은 일부러 남겼다 — Reviewer/QA 판단 요청.**
+> `llmClient.test.ts:75`가 `new HomeM4ApiCaller(origin, 'key-1', 'glm-4.7-flash', 0.3)`으로
+> **생성자 인자**를 직접 주고, `:150`이 그 값이 그대로 전송되는지 본다. 즉 **env 폴백을 검증하는
+> 테스트가 아니라 "생성자 기본값이 그대로 쓰이는가"를 보는 모델 무관 테스트**라 이번 변경으로
+> **깨지지 않는다**(실제로 119/1478 전원 통과). 프로젝트 규칙상 Developer는 *깨진* 기존 테스트만
+> 고칠 수 있어 건드리지 않았다. 다만 그 리터럴을 나중에 누가 "기본값"으로 오독할 여지는 있으므로
+> 기록해 둔다. `readDefaultModel()`의 env 폴백을 직접 검증하는 테스트는 **현재 하나도 없다**
+> (`grep readDefaultModel` → 정의부 1곳뿐) — 신규 테스트는 QA 영역이라 만들지 않았다.
+
+#### 검증 명령 3종 — 실제 출력
+
+```
+$ node ./node_modules/jest/bin/jest.js
+Test Suites: 119 passed, 119 total
+Tests:       1 skipped, 1478 passed, 1479 total
+Time:        3.331 s                     ← 기준선 119/1478과 동일. 감소 없음
+
+$ node ./node_modules/typescript/bin/tsc --noEmit
+(출력 없음, exit 0)                      ← 반증으로 TS2322 검출됨을 먼저 확인
+
+$ node ./node_modules/eslint/bin/eslint.js src/lib/ai/llmClient.ts src/lib/ai/llmBudget.ts
+(출력 없음)                              ← 반증으로 error·warning 둘 다 출력됨을 먼저 확인
+                                           exit code가 아니라 이 무출력이 판정 근거
+$ git status --porcelain
+ M .env.example
+ M CLAUDE.md
+ M src/lib/ai/llmBudget.ts
+ M src/lib/ai/llmClient.ts               ← canary 잔존 0건
+```
+
+#### Reviewer 인계
+
+**변경 파일 4개** (전부 NFS 원본. `npm run build`·pm2 재기동·git 커밋은 **하지 않았다** — Leader 영역)
+
+| 파일 | 성격 |
+|---|---|
+| `src/lib/ai/llmClient.ts` | **유일한 동작 변경** — 폴백 문자열 1개(:135) + 주석(:107-134) |
+| `src/lib/ai/llmBudget.ts` | **주석 전용** (:22-26, :104-119) |
+| `.env.example` | 설정 예시 |
+| `CLAUDE.md` | 문서 |
+
+**중점 확인 요청 3가지**
+
+1. **`llmBudget.ts`가 정말 주석만인지 독립 확인.** 제가 든 근거는
+   `git diff -U0 src/lib/ai/llmBudget.ts | grep -E '^[+-]' | grep -v '^[+-] \*'` 가 비었다는 것뿐입니다.
+   상수 4개(`LLM_BASE_TIMEOUT_MS` 90_000 · `LLM_MS_PER_1K_PROMPT_CHARS` 16_500 ·
+   `NGINX_PROXY_READ_TIMEOUT_MS` 600_000 · `LLM_MAX_TIMEOUT_MS`)와 `resolveLlmTimeoutMs` 본문을
+   **눈으로** 대조해 주십시오. 이 파일은 "되돌리면 안 되는 이유"가 헤더에 길게 적힌 파일입니다.
+2. **폴백 값이 `.env`와 일치하는지.** 저는 `.env`를 **열 수 없어** 대조하지 못했습니다.
+   Leader가 넣은 값이 `qwen2.5:14b-instruct`(콜론·하이픈·`2.5` 포함, 오타 없음)와
+   **한 글자도 다르지 않은지** 확인 가능한 분이 봐 주셔야 합니다. 다르면 폴백이 무의미해집니다.
+3. **테스트 2곳(위 ⚠️)을 그대로 두는 판단이 맞는지.** "깨진 테스트만 고친다" 규칙을 지킨 결과인데,
+   Reviewer가 "리터럴이 오독을 부른다"고 보면 QA에게 넘길 항목입니다.
+
+**배포 시 주의(Leader 확인 사항)** — node-local 미러(`~/.node-local/voicevault/`)의 `src/`는
+아직 **옛 폴백(`glm-4.7-flash`)을 담고 있습니다.** 지금은 `.env`에 명시값이 있어 폴백이 안 쓰이므로
+라이브 동작에 영향이 없지만, 이 4개 변경이 실제로 반영되려면 `npm run build`가 필요합니다
+(Analyst §5가 "`.env`만 바꿀 거면 build 불필요, 주석까지 고칠 거면 build 필요"라고 적어둔 그 갈림길).
+
+### Reviewer (REV-034, 2026-09-04)
+
+> Developer의 3가지 요청(§llmBudget.ts 주석전용 여부 독립확인 · 폴백값 `.env` 일치 여부 ·
+> 테스트 2곳 방치 판단) 전부 확인했다. 코드 수정 없음. `npm run build`·pm2 재기동·git 커밋
+> 없음. `.env` 열람 없음(Leader 실측 신뢰). home-m4-api 호출 0회, 라이브 DB 접근 0회.
+
+#### 1. `llmBudget.ts` 주석전용 — **독립 방법으로 재확인, 참이다**
+
+Developer의 근거(`git diff -U0 | grep -v '^[+-] \*'` 공집합)는 **정확히 이 파일에서만** 안전하다
+는 한계가 있다 — 이 파일의 모든 실제 코드가 파일 최상단 `/** … */` 블록 밖에 있고 블록 안에는
+`* `로 시작하지 않는 줄이 없기 때문에 우연히 통과했을 뿐, 예를 들어 `//` 줄 끝 주석이나 블록
+주석 시작/끝 줄(`/**`/`*/` 자체) 변경은 이 grep으로 못 잡는다. **그래서 독립적인 방법을 새로
+썼다** — block/line 주석을 전부 제거하는 별도 파서(정규식이 아니라 상태기계)를 짜서
+`git show HEAD:src/lib/ai/llmBudget.ts`(변경 전)와 워킹트리(변경 후)에 각각 돌리고, 공백만
+다른 줄을 걸러낸 뒤 두 결과를 문자열째 비교했다:
+
+```
+EQUAL: true   ← 주석을 전부 벗겨낸 코드 본문이 변경 전후 완전히 동일
+```
+
+추가로 `git diff -- src/lib/ai/llmBudget.ts`를 직접 눈으로 대조했다. 두 hunk(19번째 줄 부근,
+96번째 줄 부근) 전부 `/**`(1번째 줄)로 열려 `*/`(120번째 줄)로 닫히는 **파일 헤더 블록 주석
+안**에서만 `+` 되어 있고, `export const`/`export function` 선언부·`resolveLlmTimeoutMs` 본문에는
+`+`/`-`가 하나도 없다. `LLM_BASE_TIMEOUT_MS=90_000` · `LLM_MS_PER_1K_PROMPT_CHARS=16_500` ·
+`NGINX_PROXY_READ_TIMEOUT_MS=600_000` · `LLM_MAX_TIMEOUT_MS=NGINX_PROXY_READ_TIMEOUT_MS-30_000`
+(=570_000) · `resolveLlmTimeoutMs`의 `min(천장, 바닥+ceil(c/1000)×기울기)` 로직 전부 원본과
+바이트 단위로 동일. **판정: 참. 상수·공식 무변경 확정.**
+
+#### 2. 폴백 변경의 파급 — 호출 경로 전수
+
+`grep -rn readDefaultModel`(node_modules 제외) 결과 정의부(`llmClient.ts:134`) 외 호출부는
+**`llmClient.ts:192` 단 하나**(`HomeM4ApiCaller` 생성자의 `defaultModel` 기본 파라미터).
+그 생성자를 인자 없이 부르는 곳은 `getDefaultCaller()`(`:282`, `new HomeM4ApiCaller()`) 뿐이고,
+`cachedCaller`로 프로세스 수명 동안 1회만 평가된다. `getDefaultCaller()`를 쓰는 것은
+`chatCompletion()`·`chatMessages()` 두 export 뿐이며, 이 두 함수를 호출하는 실제 경로 5개
+(분석·Ask·추천·마인드맵·공유포맷)가 전부 `opts?.model`을 넘기지 않는 것도 각 호출부에서
+확인했다(넘겼다면 `readDefaultModel()`은 애초에 안 불림).
+
+**즉 폴백은 정확히 "`.env`의 `AI_API_MODEL`이 비어 있을 때"에만 쓰인다** — Developer의 주장과
+일치. `.env`에 값이 있는 지금은 어느 경로도 이 폴백 문자열을 실행하지 않는다(로그의
+`model=qwen2.5:14b-instruct`는 `.env` 값이 찍힌 것이지 폴백이 찍힌 게 아니다 — 이 둘은
+**문자열이 같아서 로그만으로는 구분 불가능**하다는 점이 §4의 위험과 직결된다).
+
+#### 3. 예산 공식이 새 모델에 여전히 타당한가 — **판정: 타당(안전여유), 이번 라운드 변경 불필요**
+
+`resolveLlmTimeoutMs(20433)` = `90,000 + 21×16,500` = 436,500ms. qwen 실측 136.1초 대비
+**3.2배 여유**. 이것이 위험인지 안전여유인지는 "예산 초과가 무엇을 대가로 치르는가"로 갈린다 —
+`llmBudget.ts` 헤더(§천장 절) 자체가 "시간 초과는 `runJsonAnalysis` 재시도를 안 타고 그대로
+전파"라고 명시하므로, 예산이 넉넉해서 생기는 유일한 비용은 **실패 안내가 늦게 뜨는 것**이다.
+분석 경로는 fire-and-forget(화면을 붙잡지 않음), 추천/마인드맵/공유포맷은 폴백이 있는 부가
+기능이다. 즉 자원을 오래 붙잡는 것은 사실이나(§1-c에서 이미 "폭주한 호출 하나가 M4 chat 경로
+전체를 막는다"는 관측이 있었다 — 다만 그건 glm의 무제한 thinking 때문이었고 qwen은 instruct라
+같은 방식으로 폭주할 근거가 없다), 사용자 대면 리스크는 "느림"이지 "오답"이나 "먹통"이
+아니다. 또한 이 3점은 모델마다 1점씩이라 헤더가 스스로 "이 3점으로 계수를 다시 쓰지 않는다"고
+명시한 것도 4라운드에 걸쳐 정립된 절차(§변동폭 20건 수집 후 재산출)를 그대로 따른 것으로 타당
+하다. **권고**: 이번 라운드에서 변경하지 말 것(지시대로). 다만 헤더가 이미 약속한 "새 모델
+로그 20건 수집 후 재산출" 트리거를 Leader/Analyst가 다음 라운드 착수 조건으로 캘린더링해 둘
+것 — 지금처럼 "안전 여유"로 남겨두는 근거 자체가 §변동폭의 미해결 가설(분산의 원인=thinking)
+위에 서 있어서, thinking이 아니라 M4 부하가 원인이었다면 qwen도 같은 변동폭을 겪을 수 있다.
+
+#### 4. 문서-실측 일치 — CLAUDE.md / .env.example
+
+`grep -n "메인 LLM" CLAUDE.md` → 14번째 줄, task 인계가 명시한 위치와 일치. 서술
+"`glm-4.7-flash`는 추론(thinking) 모델이라 570초 천장 안에 못 끝내 2026-09-04 교체(task-034)"는
+`LLM_MAX_TIMEOUT_MS = NGINX_PROXY_READ_TIMEOUT_MS(600_000) - 30_000 = 570_000`(코드 상수,
+§1에서 무변경 확인)과 일치. `llama3.3`(70.6B/42.5GB) M4 24GB 초과 서술은 Leader 실측을 그대로
+인용 — Reviewer가 재실측할 수단은 없으나(홈서버 비접근) 코드·문서 내적 모순은 없다.
+
+`.env.example:40-42`의 새 주석 "비워두면 llmClient.ts의 기본값(동일)이 쓰인다"는 §2에서 확인한
+호출 경로와 정확히 일치하는 서술이다(폴백 문자열이 정말 이 값과 같다 — 아래 §5).
+
+**폴백 문자열 = `.env` 값 일치 여부**: `.env`는 열람 금지 지시를 지켰다. 대신 `.env.example`의
+`AI_API_MODEL=qwen2.5:14b-instruct`와 `llmClient.ts:135`의 폴백 리터럴
+`'qwen2.5:14b-instruct'`를 직접 문자 단위로 대조했다 — **20자, 완전 일치**(`q-w-e-n-2-.-5-:-1-4
+-b-'-'-i-n-s-t-r-u-c-t`, 콜론·마침표·하이픈 위치 전부 동일). Leader가 실측했다는 ".env 값과 코드
+폴백 완전 일치(20자)"와 이 대조 결과가 부합한다. **판정: 일치.**
+
+#### 5. 테스트 공백 — **판정: HIGH. QA 신규 테스트 1건 이상 필요**
+
+`llmClient.test.ts` 전체를 읽었다. 모든 테스트가 로컬 헬퍼 `caller()`(:74-76)를 쓰는데, 이
+헬퍼는 `new HomeM4ApiCaller(origin, 'key-1', 'glm-4.7-flash', 0.3)`로 **생성자 3번째 인자를
+명시적으로 넘긴다** — `readDefaultModel()`을 아예 호출하지 않는 경로다. `:259`의 개별 테스트도
+`'m'`을 직접 넘긴다. **`getDefaultCaller()`/`chatCompletion()`/`chatMessages()`를 부르는
+테스트가 파일 전체에 0건**이므로, env 폴백 자체를 실행하는 테스트 경로가 없다는 Developer의
+자기 신고는 맞다.
+
+**왜 이게 MEDIUM이 아니라 HIGH인가**: 이번 라운드 전체의 발단이 정확히 이 값이었다(F1/F2,
+27건 중 17건 시간초과의 근본 원인 = 잘못된 기본 모델 문자열). 지금은 값이 맞고 전 계층 테스트도
+녹색이지만, **이 안전장치를 검증하는 테스트가 없다는 것은 "같은 사고가 재발해도 CI가 못
+잡는다"는 뜻이다.** 미래에 누군가 리팩터링 중 `readDefaultModel()`의 리터럴을 실수로 되돌리거나
+오타를 내도(`qwen2.5:14b-instruct` → `qwen-2.5:14b-instruct` 등), `jest`/`tsc`/`eslint` 셋 다
+그린으로 남는다 — 발견 경로는 다시 이번과 같은 라이브 타임아웃 폭주뿐이다. `readDefaultModel`
+위에 새로 붙은 "되돌리지 마라" 주석은 **사람이 읽을 때만** 작동하는 방어선이다.
+
+**QA에게 넘길 지침**: `AI_API_MODEL` 환경변수를 비운 상태(`delete process.env.AI_API_MODEL` 또는
+빈 문자열)에서 `HomeM4ApiCaller`를 **생성자 인자 없이** 생성(또는 `getDefaultCaller()` 경유)했을
+때 실제로 전송되는 `model` 필드가 `'qwen2.5:14b-instruct'`인지 검증하는 단위 테스트를 최소
+1건 추가할 것. `cachedCaller` 모듈 캐싱 때문에 `jest.resetModules()` + 동적 `require`/`import()`
+패턴이 필요할 가능성이 높다(기존 파일의 다른 캐싱 회피 테스트가 없으므로 새 패턴 도입 시
+`llmClient.ts` 자체를 고치지 않는 선에서 처리할 것 — QA는 코드 수정 권한이 없으므로 안 되면
+Developer에게 넘길 것).
+
+#### 6. 범위 확인 — **위반 없음**
+
+`git status --porcelain` = 정확히 5개 파일(`.env.example`, `CLAUDE.md`, 이 task 파일,
+`llmBudget.ts`, `llmClient.ts`). `git diff --cached --stat` = 공백(별도로 숨겨진 스테이징 없음).
+`.env`는 `.gitignore:35`(`.env*`)에 걸려 애초에 git이 추적하지 않고, `git log --all -- .env` =
+0건 — 커밋 이력에 존재한 적 없음(직접 열람 없이도 "건드리지 않았다"를 git으로 확인 가능).
+`src/lib/ask/askRunner.ts`·`orphanCleanup.ts`는 `git diff --stat -- src/lib/ask/`가 공백 —
+파일은 존재하지만(다른 세션 소유, task-032) 이번 diff에 없음. home-m4-api는애초에 이 저장소
+밖이라 diff 대상이 될 수 없음(별도 프로젝트). 프롬프트 절단 상수(`TRANSCRIPT_CHAR_BUDGET` 등
+`promptBuilder.ts`)도 diff 목록에 없음. **지시 범위를 벗어난 변경 없음.**
+
+#### 7. 검증 명령 — 독립 재실행 결과
+
+```
+$ node ./node_modules/jest/bin/jest.js
+Test Suites: 119 passed, 119 total
+Tests:       1 skipped, 1478 passed, 1479 total   ← 기준선과 동일
+
+$ node ./node_modules/typescript/bin/tsc --noEmit
+(출력 없음, exit 0)
+
+$ node ./node_modules/eslint/bin/eslint.js src/lib/ai/llmClient.ts src/lib/ai/llmBudget.ts
+(출력 없음)
+```
+
+**eslint 반증(Developer와 별개로 독립 수행)**: `src/lib/ai/__eslint_canary_dev034.ts`에
+미사용 변수 + `any`를 심어 실제로 `2 problems (1 error, 1 warning)`가 출력되는 것을 직접
+확인한 뒤 즉시 삭제(`git status --porcelain`으로 잔존 0건 확인). **"무출력=클린"이 이 실행
+환경에서 실제로 성립함을 종료코드가 아니라 출력 내용으로 재확인했다.**
+
+#### 8. 특화 감사 영역(OAuth/scope/결제/ShareLink/이메일) — 해당 없음
+
+`reviewer.md`의 VoiceVault 특화 6개 항목은 이번 diff(모델 폴백 문자열 1개 + 주석 3파일)와
+무관하다 — 변경 파일 목록(§6)에 인증·과금·공유·메일 관련 파일이 전혀 없다. 이번 라운드는
+그 영역에 대한 감사를 수행하지 않았으며(할 필요가 없었으며), 수행하지 않았다는 사실을 명시적으로
+기록한다.
+
+#### 판정
+
+**Critical 0 · High 1 · Medium 0 · Low 2 → PASS** (기준: Critical 0 + High ≤1).
+
+QA로 넘기는 `high_risk_areas`:
+1. **`readDefaultModel()` env 폴백 무테스트**(HIGH, §5) — 신규 단위테스트 1건 이상 QA/Developer 협업 필요.
+2. **4개 미실측 LLM 경로**(추천/마인드맵/공유포맷/Ask) — 분석 경로만 qwen 실측 완료, 나머지는
+   Developer 인계 블록 §검증방법 3번이 이미 지정한 대로 QA가 각 1회 이상 실행 확인할 것.
+   **Ask는 task-032의 `prisma db push` 배포 전까지 검증 보류**(F2 절 참조, 지금 시도하면 500).
+3. **`llmClient.test.ts:75,259`의 `'glm-4.7-flash'` 리터럴** — 기능상 무해(모델 무관 테스트,
+   env 폴백과 별개 경로)하지만 향후 오독 가능성. QA 판단: 주석 보강만으로 충분한지, 아니면
+   테스트명에 "constructor override, not default"를 명시할지 결정할 것(코드 수정 필요 시
+   Developer 이관).
+4. **예산 여유 3.2배**(§3) — 이번 라운드 조치 불필요, 다만 `llmBudget.ts` 헤더가 스스로 예고한
+   "새 모델 로그 20건 수집 후 재산출"을 Leader가 다음 라운드 트리거로 기억해 둘 것.
