@@ -10,7 +10,7 @@
  * 역산하므로 DB 쓰기도 폴링 주기도 늘지 않는다. 그래서 이 파일의 상수·수식이 곧 "진행 표시가
  * 사실인가"의 유일한 근거다 — 파이프라인의 갱신 지점이 바뀌면 여기도 반드시 같이 바뀌어야 한다.
  */
-import { LLM_MAX_TIMEOUT_MS } from '@/lib/ai/llmBudget'
+import { LLM_BACKGROUND_MAX_TIMEOUT_MS, LLM_MAX_TIMEOUT_MS } from '@/lib/ai/llmBudget'
 
 /**
  * 청크 길이(초) — analyst 확정값(10분).
@@ -43,22 +43,44 @@ export const TRANSCRIBE_POLL_STOP_DURATION_FACTOR = 3
 /**
  * ── 분석 정체 임계 (사양 §3-3) — 이쪽은 **결정적**이다 ────────────────────────
  *
- * 분석 RUNNING의 최악 합법 실행시간은 예산에서 유도된다: 호출 1회 상한 `LLM_MAX_TIMEOUT_MS`
- * (570초, nginx 600초 − 30초) × 시도 2회(스키마 위반 재시도 1회 고정, 두 시도가 각자 예산을
- * 새로 받는다). 그 뒤에도 RUNNING이면 시간초과든 성공이든 상태 전이가 이미 일어났어야 하므로
- * 남은 가능성은 고아(프로세스 재기동 · 실패 기록 트랜잭션 실패)뿐이다.
+ * 분석 RUNNING의 최악 합법 실행시간은 예산에서 유도된다: 호출 1회 상한 ×
+ * 시도 2회(스키마 위반 재시도 1회 고정, 두 시도가 각자 예산을 새로 받는다). 그 뒤에도
+ * RUNNING이면 시간초과든 성공이든 상태 전이가 이미 일어났어야 하므로 남은 가능성은
+ * 고아(프로세스 재기동 · 실패 기록 트랜잭션 실패)뿐이다.
+ *
+ * **task-035에서 그 "호출 1회 상한"이 `LLM_BACKGROUND_MAX_TIMEOUT_MS`(1,140초)로 바뀌었다.**
+ * 분석은 fire-and-forget이라 nginx 600초에 묶여 있지 않고, 그래서 예산에 **큐 대기 1건분**이
+ * 들어갔다(`ai/llmBudget.ts` §백그라운드 천장). 정체 임계가 그 상향을 따라가지 않으면
+ * **아직 큐에서 기다리는 정상 분석을 고아로 오판해 마감·환불**한다 — 사용자는 답을 못 받고,
+ * 환불은 됐는데 러너는 계속 돌아 그 결과를 저장하려 든다(CAS가 막긴 하지만 그건 백스톱이다).
  *
  * **이 결정성이 의존하는 전제 3가지** — 하나라도 바뀌면 이 상수를 같이 재검토할 것:
  *  ① `runJsonAnalysis`의 재시도가 1회 고정(`ai/schemaValidate.ts`)
  *  ② `llmClient`가 `node:http` + AbortController 벽시계 예산(task-021 4라운드)
- *  ③ 천장이 `LLM_MAX_TIMEOUT_MS`(`ai/llmBudget.ts`)
+ *  ③ 천장이 `LLM_BACKGROUND_MAX_TIMEOUT_MS`(`ai/llmBudget.ts`) — `analysisRunner`가
+ *     `resolveTimeoutMs`로 그 예산을 실제로 넘기고 있다는 뜻이다. 그 배선이 사라지면 이
+ *     임계는 과대해진다(마감이 필요 이상으로 늦어질 뿐 오판은 아니라 안전한 방향이다).
  * 그래서 숫자를 손으로 적지 않고 llmBudget에서 파생시킨다 — 천장이 바뀌면 임계가 따라온다.
  */
-/** 지연 안내 임계 = 1차 시도 상한 + 여유 30초. 이 시점 이후 RUNNING이 합법이려면 재시도
- *  2차가 돌고 있어야만 한다(실측 완주 220.9초의 약 2.7배라 통상 실행은 걸리지 않는다). */
+/**
+ * 지연 안내 임계 = 1차 시도 **생성** 상한 + 여유 30초.
+ *
+ * **task-035에서 아래 `ANALYSIS_STALL_MS`가 백그라운드 천장으로 옮겨갈 때 이 상수만
+ * `LLM_MAX_TIMEOUT_MS`에 남겨 뒀다.** 두 상수가 이제 서로 다른 기준에서 유도되는 이유:
+ *  · `ANALYSIS_STALL_MS`는 **죽이는 임계**다 — "이 시각 이후 RUNNING은 고아일 수밖에 없다"는
+ *    주장이라 근거가 실행이 실제로 쓸 수 있는 최대 시간(= 큐 대기 포함)이어야 한다. 낮으면
+ *    정상 작업을 죽인다.
+ *  · 이 상수는 **알림**이다 — "평소보다 오래 걸린다"를 말할 뿐 아무것도 마감하지 않는다.
+ *    그 판단 기준은 생성 시간이지 큐 대기가 아니다. 큐 대기까지 더해 올리면 정작 유용한
+ *    피드백만 늦어지고(19분 넘게 아무 안내도 없는 화면), 늦게 뜬다고 잃는 것도 없다.
+ * 즉 **틀렸을 때의 대가가 반대 방향이라 기준도 다르다** — 마감은 늦게 틀리는 편이 안전하고,
+ * 알림은 이르게 틀리는 편이 안전하다.
+ */
 export const ANALYSIS_SLOW_NOTICE_MS = LLM_MAX_TIMEOUT_MS + 30_000
-/** 정체(고아) 확정 임계 = 2 × 호출 상한 + 여유 60초(라우트 선행 DB 작업·기록 트랜잭션 몫). */
-export const ANALYSIS_STALL_MS = 2 * LLM_MAX_TIMEOUT_MS + 60_000
+/** 정체(고아) 확정 임계 = 2 × **백그라운드** 호출 상한 + 여유 60초(라우트 선행 DB 작업·기록
+ *  트랜잭션 몫). 위 §의 이유로 `LLM_MAX_TIMEOUT_MS`가 아니라 큐 대기를 포함한 천장에서
+ *  유도한다 — 2 × 1,140초 + 60초 = 2,340초(39분). */
+export const ANALYSIS_STALL_MS = 2 * LLM_BACKGROUND_MAX_TIMEOUT_MS + 60_000
 
 export type TranscriptStage = 'prep' | 'transcribe' | 'diarize' | 'save'
 

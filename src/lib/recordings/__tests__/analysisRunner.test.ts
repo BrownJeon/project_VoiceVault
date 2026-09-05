@@ -67,9 +67,12 @@ function params() {
 }
 
 describe('classifyAnalysisFailure', () => {
-  test('시간 초과는 상한 초 수와 재시도 안내를 담는다', () => {
+  // task-035 §5: 백그라운드 예산이 커지면서 상한 표기가 120초 이상은 분 단위가 됐다
+  // (`LlmTimeoutError.timeoutLabel`). 검증 의도는 그대로 — "어느 상한에 걸렸는지"와
+  // "다시 시도하면 된다"가 저장 문구에 함께 남는가.
+  test('시간 초과는 상한 표기와 재시도 안내를 담는다', () => {
     const msg = classifyAnalysisFailure(new LlmTimeoutError(200_000, 200_003, 24_000))
-    expect(msg).toContain('200초')
+    expect(msg).toContain('3분') // 200초 → 분 단위 표기
     expect(msg).toContain('다시 시도')
   })
 

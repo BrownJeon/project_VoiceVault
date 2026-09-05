@@ -29,7 +29,7 @@
  * 환불 판정 2종은 `billing/orphanRefund.ts`로 따로 뽑아 두 모듈이 함께 쓴다.
  */
 import { KB_DEFAULT_TIMEOUT_MS } from '@/lib/ai/kbClient'
-import { LLM_MAX_TIMEOUT_MS } from '@/lib/ai/llmBudget'
+import { LLM_BACKGROUND_MAX_TIMEOUT_MS } from '@/lib/ai/llmBudget'
 import { COST_TABLE, orphanRefundReasonsFor, refundReasonFor } from '@/lib/billing/usageMeter'
 import { appendLedgerEntry, withTokenLedgerLock } from '@/lib/billing/tokenLedger'
 import { alreadyRefunded, resolveRefundPlan } from '@/lib/billing/orphanRefund'
@@ -37,23 +37,32 @@ import { alreadyRefunded, resolveRefundPlan } from '@/lib/billing/orphanRefund'
 /**
  * ── Ask 답변 정체(고아) 확정 임계 — **결정적**이다 ──────────────────────────
  *
- * `progressStages.ANALYSIS_STALL_MS`가 `LLM_MAX_TIMEOUT_MS`에서 유도되는 방식을 그대로
- * 따른다(숫자를 손으로 적지 않는다 — 천장이 바뀌면 임계가 따라온다). 다른 점은 **항의
- * 구성**이다:
+ * `progressStages.ANALYSIS_STALL_MS`가 LLM 천장에서 유도되는 방식을 그대로 따른다(숫자를
+ * 손으로 적지 않는다 — 천장이 바뀌면 임계가 따라온다). 다른 점은 **항의 구성**이다:
  *
- *  · 분석 = `2 × LLM_MAX_TIMEOUT_MS` — 스키마 위반 시 재시도 1회가 고정이라 호출이 2번.
+ *  · 분석 = `2 × LLM_BACKGROUND_MAX_TIMEOUT_MS` — 스키마 위반 시 재시도 1회가 고정이라
+ *    호출이 2번.
  *  · Ask  = `KB 검색 1회 + LLM 호출 1회` — `runAskJob`에는 재시도가 없고(스키마 검증
  *    자체가 없다), 대신 분석에 없는 **KB 검색**이 LLM 앞에 붙는다. 그 상한은
  *    `kbClient`의 AbortController 예산(`KB_DEFAULT_TIMEOUT_MS`)이다.
  *
+ * **task-035: LLM 항이 `LLM_MAX_TIMEOUT_MS` → `LLM_BACKGROUND_MAX_TIMEOUT_MS`로 올라갔다.**
+ * `askRunner`가 이제 큐 대기 1건분을 포함한 예산으로 호출하기 때문이다(`ai/llmBudget.ts`
+ * §백그라운드 천장). 이 임계를 함께 올리지 않으면 **아직 큐에서 기다리는 정상 답변을 고아로
+ * 오판해 마감·환불**한다 — 게다가 마감은 POST 가드의 동시성 잠금을 풀어 주므로, 사용자가
+ * 같은 스레드에 새 질문을 보내 **한 스레드에 러너가 둘** 돌 수 있게 된다(원래 러너는 살아
+ * 있다). 그 다음 라이브 사고가 바로 그 형태였다: 앞 작업이 끝나기 2초 전에 Ask가 자기 예산을
+ * 다 쓰고 포기했다.
+ *
  * **이 결정성이 의존하는 전제 3가지** — 하나라도 바뀌면 이 상수를 같이 재검토할 것:
  *  ① `runAskJob`이 LLM을 **1회만** 호출한다(재시도 없음)
- *  ② `llmClient`가 `node:http` + AbortController 벽시계 예산(task-021 4라운드)
+ *  ② `llmClient`가 `node:http` + AbortController 벽시계 예산(task-021 4라운드)이고,
+ *     `runAskJob`이 `resolveBackgroundLlmTimeoutMs`로 그 예산을 넘긴다(task-035)
  *  ③ `kbSearch`가 `KB_DEFAULT_TIMEOUT_MS`를 그대로 쓴다(라우트가 `timeoutMs`를 넘기지 않음)
  *
  * 여유 60초는 앞뒤 DB 작업(메시지 2행 생성 트랜잭션·기록 갱신) 몫이고 분석과 같은 값이다.
  */
-export const ASK_STALL_MS = KB_DEFAULT_TIMEOUT_MS + LLM_MAX_TIMEOUT_MS + 60_000
+export const ASK_STALL_MS = KB_DEFAULT_TIMEOUT_MS + LLM_BACKGROUND_MAX_TIMEOUT_MS + 60_000
 
 /** 확정 문구의 "N분"은 하드코딩하지 않고 임계에서 파생시킨다 — 위 상한이 바뀌면 문구가
  *  함께 따라온다(`ORPHAN_ANALYSIS_ERROR_MESSAGE`와 같은 규칙). */

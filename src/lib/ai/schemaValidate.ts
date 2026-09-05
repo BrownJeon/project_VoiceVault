@@ -204,6 +204,18 @@ export interface RunJsonAnalysisOptions {
    *  위반이 있으면 §3-4 재시도 경로에 그대로 태운다(analyst §4 "동일한 조립·검증·재시도
    *  파이프라인을 재사용"). */
   extraCheck?: (data: unknown) => string[]
+  /**
+   * **시도마다** 그 시도가 실제로 보낼 messages로 상한을 다시 계산하는 훅(task-035).
+   *
+   * `callOpts.timeoutMs`에 고정 숫자를 넣는 것과 다르다 — 재시도 프롬프트는 원본 + 1차 원문
+   * (≤8,000자) + 재시도 지시만큼 커지므로(≈+9,000자), 1차 프롬프트로 계산한 상한을 재시도에
+   * 재사용하면 **더 큰 프롬프트에 더 작은 예산**을 주게 된다.
+   *
+   * **미지정이면 동작이 완전히 그대로다** — `callOpts`가 두 시도 모두에 같은 참조로 전달되고
+   * 상한은 `llmClient`가 프롬프트에서 유도한다(동기 경로의 기존 계약). 백그라운드 경로
+   * (`recordings/analysisRunner.ts`)만 이 훅으로 큐 대기를 포함한 예산을 넘긴다.
+   */
+  resolveTimeoutMs?: (messages: LlmMessage[]) => number
 }
 
 export interface RunJsonAnalysisResult {
@@ -231,8 +243,11 @@ function evaluateAttempt(
  *  자동 추천이 동일하게 재사용한다 — 차이는 messages/schema/extraCheck뿐. */
 export async function runJsonAnalysis(opts: RunJsonAnalysisOptions): Promise<RunJsonAnalysisResult> {
   const chat = opts.chatFn ?? chatMessages
+  // 훅이 없으면 `callOpts`를 **같은 참조 그대로** 넘긴다 — 기존 호출부(동기 경로) 동작 불변.
+  const callOptsFor = (messages: LlmMessage[]): LlmCallOptions | undefined =>
+    opts.resolveTimeoutMs ? { ...opts.callOpts, timeoutMs: opts.resolveTimeoutMs(messages) } : opts.callOpts
 
-  const raw1 = await chat(opts.messages, opts.callOpts)
+  const raw1 = await chat(opts.messages, callOptsFor(opts.messages))
   const r1 = evaluateAttempt(raw1, opts.schema, opts.extraCheck)
   if (r1.ok) return { data: r1.data, attempts: 1 }
 
@@ -243,7 +258,7 @@ export async function runJsonAnalysis(opts: RunJsonAnalysisOptions): Promise<Run
     { role: 'user', content: retryMsg },
   ]
 
-  const raw2 = await chat(retryMessages, opts.callOpts)
+  const raw2 = await chat(retryMessages, callOptsFor(retryMessages))
   const r2 = evaluateAttempt(raw2, opts.schema, opts.extraCheck)
   if (r2.ok) return { data: r2.data, attempts: 2 }
 

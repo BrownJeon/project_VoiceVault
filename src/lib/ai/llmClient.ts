@@ -46,6 +46,13 @@ export interface LlmCallOptions {
    * 호출부는 원칙적으로 이 값을 넘기지 않는다. 호출부마다 손으로 고른 상수 6개가 서로 다르고
    * 그중 둘이 라이브에서 실제로 터진 것이 이 라운드의 원인이었다(llmBudget.ts 헤더 참고).
    * 남겨둔 이유는 테스트가 짧은 상한으로 중단 경로를 검증할 수 있어야 하기 때문이다.
+   *
+   * **task-035 예외 — 백그라운드 두 경로는 항상 넘긴다**: Ask(`ask/askRunner.ts`)와
+   * 분석(`recordings/analysisRunner.ts` → `schemaValidate.runJsonAnalysis`의 `resolveTimeoutMs`)은
+   * `resolveBackgroundLlmTimeoutMs`로 **큐 대기 몫을 더한** 예산을 명시적으로 넘긴다. 이건
+   * "손으로 고른 상수"가 아니라 같은 파일에서 유도되는 값이고, 두 경로만 nginx 600초 밖에
+   * 있어서(fire-and-forget) 동기 경로와 천장이 다르기 때문이다. 위 "원칙"은 **동기 경로**에
+   * 대한 것이다 — 동기 경로에 이 값을 넘기면 사용자는 우리 안내 대신 nginx 504를 본다.
    */
   timeoutMs?: number
   /** 모델을 요청별로 override. 미지정 시 `AI_API_MODEL`(또는 기본값) 사용. */
@@ -89,6 +96,21 @@ export class LlmTimeoutError extends Error {
   /** 사용자에게 보여줄 초 단위 상한(반올림). */
   get timeoutSec(): number {
     return Math.round(this.timeoutMs / 1000)
+  }
+
+  /**
+   * 사용자 문구에 그대로 끼워 넣는 상한 표기 — **120초 미만은 초, 그 이상은 분**(task-035 §5).
+   *
+   * 백그라운드 경로의 예산에 큐 대기가 들어가면서 상한이 최대 1,140초까지 커졌고, 그걸
+   * 초로 그대로 읽히면 `"상한(693초)"`처럼 사용자가 한 번에 못 읽는 숫자가 된다. 바꾸는 것은
+   * **표기 형식뿐**이고 사유·구조(시간 초과와 그 밖을 가르는 분류)는 그대로다.
+   *
+   * 경계를 120초로 둔 이유는 그 아래에서 분으로 반올림하면 정보가 뭉개지기 때문이다
+   * (예: 90초 → "2분"은 실제보다 길게 들린다).
+   */
+  get timeoutLabel(): string {
+    const sec = this.timeoutSec
+    return sec >= 120 ? `${Math.round(sec / 60)}분` : `${sec}초`
   }
 }
 

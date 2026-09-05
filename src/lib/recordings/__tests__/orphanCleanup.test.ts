@@ -23,7 +23,7 @@ jest.mock('@/lib/billing/usageMeter', () => ({
   ...jest.requireActual('@/lib/billing/usageMeter'),
 }))
 
-import { TRANSCRIBE_CHUNK_SEC } from '../progressStages'
+import { ANALYSIS_STALL_MS, TRANSCRIBE_CHUNK_SEC } from '../progressStages'
 import { resolveDiarizeTimeoutMs } from '@/lib/whisper/client'
 import { withTokenLedgerLock, appendLedgerEntry } from '@/lib/billing/tokenLedger'
 import { COST_TABLE, refundReasonFor } from '@/lib/billing/usageMeter'
@@ -369,20 +369,24 @@ describe('orphanCleanup', () => {
       expect(mockTx.analysis.updateMany).not.toHaveBeenCalled() // sweep은 시효 초과만 시도
     })
 
-    it('RUNNING 21분 1건 → finalize 시도', async () => {
+    // task-035로 ANALYSIS_STALL_MS가 20분 → 39분이 됐다. "21분"처럼 숫자를 박아 두면
+    // 임계가 움직일 때마다 조용히 뜻이 달라지므로 임계에서 파생시킨다(검증 의도 동일:
+    // **시효를 넘긴** RUNNING 1건은 finalize를 시도한다).
+    it('RUNNING이 시효(ANALYSIS_STALL_MS)를 넘긴 1건 → finalize 시도', async () => {
       const now = Date.now()
+      const stale = new Date(now - ANALYSIS_STALL_MS - 60_000)
       const snapshot: RecordingOrphanSnapshot = {
         id: 'rec-1',
         userId: 'user-1',
         status: 'TRANSCRIBED',
         durationSec: 60,
-        createdAt: new Date(now - 21 * 60 * 1000), // 21분 전
+        createdAt: stale,
         transcriptCreatedAt: null,
         analyses: [
           {
             id: 'a-1',
             status: 'RUNNING',
-            createdAt: new Date(now - 21 * 60 * 1000), // 21분 전 (시효 초과)
+            createdAt: stale, // 시효 초과
           },
         ],
       }
@@ -420,18 +424,19 @@ describe('orphanCleanup', () => {
 
     it('finalize 실패 시 에러 로그만, GET은 200 정상', async () => {
       const now = Date.now()
+      const stale = new Date(now - ANALYSIS_STALL_MS - 60_000)
       const snapshot: RecordingOrphanSnapshot = {
         id: 'rec-1',
         userId: 'user-1',
         status: 'TRANSCRIBED',
         durationSec: 60,
-        createdAt: new Date(now - 21 * 60 * 1000),
+        createdAt: stale,
         transcriptCreatedAt: null,
         analyses: [
           {
             id: 'a-1',
             status: 'RUNNING',
-            createdAt: new Date(now - 21 * 60 * 1000),
+            createdAt: stale,
           },
         ],
       }
@@ -453,23 +458,20 @@ describe('orphanCleanup', () => {
   })
 
   describe('§9-C: 가드 경계값 (시효)', () => {
-    it('RUNNING 19분 → ANALYSIS_STALL_MS 이내라 고아 아님', () => {
-      // 이것은 analyze/route.ts의 가드 로직이지만, orphanCleanup이 제공하는 상수와 검증
-      // ANALYSIS_STALL_MS의 정의를 다시 확인
-      const ANALYSIS_STALL_MS = 20 * 60 * 1000 // orphanCleanup이 import
-
+    // 이것은 analyze/route.ts의 가드 로직이지만 판정 상수는 orphanCleanup과 같다.
+    // **상수를 로컬에 복제하지 않는다(task-035)** — 20분을 박아 둔 복제본이 임계가 39분으로
+    // 바뀐 뒤에도 통과하는 바람에, 가드가 실제로 무엇을 기준으로 도는지 검증하지 못했다.
+    it('RUNNING이 시효 1분 전 → ANALYSIS_STALL_MS 이내라 고아 아님', () => {
       const now = Date.now()
-      const createdAt = now - 19 * 60 * 1000
+      const createdAt = now - (ANALYSIS_STALL_MS - 60_000)
 
       const elapsed = now - createdAt
       expect(elapsed).toBeLessThanOrEqual(ANALYSIS_STALL_MS)
     })
 
-    it('RUNNING 21분 → ANALYSIS_STALL_MS 초과로 고아', () => {
-      const ANALYSIS_STALL_MS = 20 * 60 * 1000
-
+    it('RUNNING이 시효 1분 후 → ANALYSIS_STALL_MS 초과로 고아', () => {
       const now = Date.now()
-      const createdAt = now - 21 * 60 * 1000
+      const createdAt = now - (ANALYSIS_STALL_MS + 60_000)
 
       const elapsed = now - createdAt
       expect(elapsed).toBeGreaterThan(ANALYSIS_STALL_MS)

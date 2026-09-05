@@ -43,8 +43,9 @@ import { alreadyRefunded, resolveRefundPlan, type RefundPlan } from '@/lib/billi
  */
 export const TRANSCRIBE_ORPHAN_MARGIN_MS = 15 * 60 * 1000
 
-/** §5-2 확정 문구의 "20분"은 하드코딩하지 않고 임계에서 파생시킨다(§5-1과 동일 규칙) —
- *  `LLM_MAX_TIMEOUT_MS`가 바뀌면 화면 문구와 저장 문구가 함께 따라온다. */
+/** §5-2 확정 문구의 "N분"은 하드코딩하지 않고 임계에서 파생시킨다(§5-1과 동일 규칙) —
+ *  `ANALYSIS_STALL_MS`가 바뀌면 화면 문구와 저장 문구가 함께 따라온다. task-035에서 임계가
+ *  20분 → 39분이 됐을 때 이 문구가 코드 수정 없이 따라온 것이 그 규칙의 값이다. */
 const ANALYSIS_STALL_MIN = Math.round(ANALYSIS_STALL_MS / 60_000)
 
 /** §5-2 기본 문구(환불이 없었을 때 저장되는 최종 문구). */

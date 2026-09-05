@@ -312,17 +312,22 @@ describe('formatElapsed (§6-B)', () => {
 
 /**
  * §6-C: 분석 임계값 판정
- * ANALYSIS_SLOW_NOTICE_MS ≈ 610초, ANALYSIS_STALL_MS ≈ 1260초
+ * ANALYSIS_SLOW_NOTICE_MS = 600초(10분), ANALYSIS_STALL_MS = 2,340초(39분).
+ *
+ * **두 상수의 유도 기준이 다르다(task-035)** — 정체 확정은 `LLM_BACKGROUND_MAX_TIMEOUT_MS`
+ * (생성 상한 + 큐 대기 1건분)에서, 지연 알림은 `LLM_MAX_TIMEOUT_MS`(생성 상한)에서 나온다.
+ * 알림은 아무것도 마감하지 않으므로 큐 대기까지 기다릴 이유가 없다.
  */
 describe('분석 임계값 (§6-C)', () => {
   test(`ANALYSIS_SLOW_NOTICE_MS = ${ANALYSIS_SLOW_NOTICE_MS}ms ≈ 10분 (LLM_MAX_TIMEOUT_MS + 30초)`, () => {
-    // 570초 + 30초 = 600초
+    // 570초 + 30초 = 600초. **task-035에서 일부러 여기 남겨 뒀다** — 알림 임계라 기준이
+    // 생성 시간이고, 큐 대기까지 더해 올리면 유용한 피드백만 늦어진다.
     expect(ANALYSIS_SLOW_NOTICE_MS).toBe(600_000)
   })
 
-  test(`ANALYSIS_STALL_MS = ${ANALYSIS_STALL_MS}ms ≈ 20분 (2×LLM_MAX_TIMEOUT_MS + 60초)`, () => {
-    // 2×570초 + 60초 = 1200초
-    expect(ANALYSIS_STALL_MS).toBe(1_200_000)
+  test(`ANALYSIS_STALL_MS = ${ANALYSIS_STALL_MS}ms ≈ 39분 (2×LLM_BACKGROUND_MAX_TIMEOUT_MS + 60초)`, () => {
+    // task-035: 2×1,140초 + 60초 = 2,340초. 예산에 큐 대기 1건분이 들어가면서 20분 → 39분.
+    expect(ANALYSIS_STALL_MS).toBe(2_340_000)
   })
 
   test('RUNNING 경과 130초(0.13분) → 기본 상태(알림 없음, 폴링 지속)', () => {
@@ -337,20 +342,20 @@ describe('분석 임계값 (§6-C)', () => {
     expect(elapsedMs).toBeLessThan(ANALYSIS_STALL_MS)
   })
 
-  test('RUNNING 경과 1250초(20분+) → 정체 상태, 폴링 중단(그 건만 남았을 때)', () => {
-    const elapsedMs = 1_250_000
+  test('RUNNING 경과가 정체 임계 + 50초 → 정체 상태, 폴링 중단(그 건만 남았을 때)', () => {
+    // 임계에서 파생시킨다 — 숫자를 손으로 적으면 상수가 움직일 때 조용히 무의미해진다.
+    const elapsedMs = ANALYSIS_STALL_MS + 50_000
     expect(elapsedMs).toBeGreaterThan(ANALYSIS_STALL_MS)
   })
 
-  test('RUNNING 경과 1200ms는 아직 활성(> 비교)', () => {
-    const elapsedMs = 1_200_000
-    // ANALYSIS_STALL_MS는 1200000이므로, 1200000은 여전히 "<=" 범위에 있음
-    // 정확히는 "ms <= ANALYSIS_STALL_MS"가 활성 조건이므로, 1200ms = 1200000ms는 경계
+  test('RUNNING 경과가 정체 임계와 정확히 같으면 아직 활성(> 비교)', () => {
+    const elapsedMs = ANALYSIS_STALL_MS
+    // 활성 조건이 "ms <= ANALYSIS_STALL_MS"이므로 임계 그 자체는 경계(활성)다.
     expect(elapsedMs).toBeLessThanOrEqual(ANALYSIS_STALL_MS)
   })
 
-  test('RUNNING 경과 1200001ms는 정체(> 비교)', () => {
-    const elapsedMs = 1_200_001
+  test('RUNNING 경과가 정체 임계 + 1ms면 정체(> 비교)', () => {
+    const elapsedMs = ANALYSIS_STALL_MS + 1
     expect(elapsedMs).toBeGreaterThan(ANALYSIS_STALL_MS)
   })
 })

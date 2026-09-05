@@ -25,7 +25,7 @@ jest.mock('@/lib/billing/usageMeter', () => ({
 }))
 
 import { KB_DEFAULT_TIMEOUT_MS } from '@/lib/ai/kbClient'
-import { LLM_MAX_TIMEOUT_MS } from '@/lib/ai/llmBudget'
+import { LLM_BACKGROUND_MAX_TIMEOUT_MS } from '@/lib/ai/llmBudget'
 import { withTokenLedgerLock, appendLedgerEntry } from '@/lib/billing/tokenLedger'
 import { COST_TABLE, refundReasonFor } from '@/lib/billing/usageMeter'
 import {
@@ -44,8 +44,11 @@ const mockTx = {
 }
 
 describe('ASK_STALL_MS — 임계 유도(§4 전제 ①②③ 문서화)', () => {
-  test('KB_DEFAULT_TIMEOUT_MS + LLM_MAX_TIMEOUT_MS + 60초 여유 그대로 유도된다', () => {
-    expect(ASK_STALL_MS).toBe(KB_DEFAULT_TIMEOUT_MS + LLM_MAX_TIMEOUT_MS + 60_000)
+  // task-035: LLM 항이 `LLM_MAX_TIMEOUT_MS`(570초) → `LLM_BACKGROUND_MAX_TIMEOUT_MS`
+  // (1,140초 = 생성 상한 + 큐 대기 1건분)로 올라갔다. `askRunner`가 그 예산으로 호출하므로
+  // 임계가 따라가지 않으면 **아직 큐에서 기다리는 정상 답변을 고아로 마감·환불**한다.
+  test('KB_DEFAULT_TIMEOUT_MS + LLM_BACKGROUND_MAX_TIMEOUT_MS + 60초 여유 그대로 유도된다', () => {
+    expect(ASK_STALL_MS).toBe(KB_DEFAULT_TIMEOUT_MS + LLM_BACKGROUND_MAX_TIMEOUT_MS + 60_000)
   })
 })
 

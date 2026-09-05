@@ -40,6 +40,7 @@ import { prisma } from '@/lib/db'
 import { checkAndCharge } from '@/lib/billing/usageMeter'
 import { runAnalysisJob } from '@/lib/recordings/analysisRunner'
 import { finalizeOrphanAnalysis } from '@/lib/recordings/orphanCleanup'
+import { ANALYSIS_STALL_MS } from '@/lib/recordings/progressStages'
 import { isAnalysisStale } from '@/lib/recordings/staleness'
 import { POST } from '../route'
 
@@ -194,13 +195,14 @@ describe('POST /api/recordings/[id]/analyze — 접수(202)와 중복 방지', (
     expect(runAnalysisJob).not.toHaveBeenCalled()
   })
 
-  test('§9-C: 시효 안(19분) RUNNING → 409 (음성 대조군, 기존 동작 회귀)', async () => {
-    // task-025 가드: ANALYSIS_STALL_MS(20분) 이내면 409 유지
+  test('§9-C: 시효 안(임계 1분 전) RUNNING → 409 (음성 대조군, 기존 동작 회귀)', async () => {
+    // task-025 가드: ANALYSIS_STALL_MS 이내면 409 유지. task-035로 임계가 20분 → 39분이
+    // 됐으므로 분 수를 박지 않고 임계에서 파생시킨다.
     const now = new Date()
-    const nineteenMinutesAgo = new Date(now.getTime() - 19 * 60 * 1000)
+    const justInsideDeadline = new Date(now.getTime() - (ANALYSIS_STALL_MS - 60_000))
     ;(prisma.analysis.findFirst as jest.Mock).mockResolvedValue({
       id: 'an-running',
-      createdAt: nineteenMinutesAgo,
+      createdAt: justInsideDeadline,
     })
 
     const res = await call()
@@ -213,14 +215,14 @@ describe('POST /api/recordings/[id]/analyze — 접수(202)와 중복 방지', (
     expect(prisma.analysis.create).not.toHaveBeenCalled()
   })
 
-  test('§9-C: 시효 초과(21분) RUNNING → finalize 후 통과 (신규: 고아 마감)', async () => {
-    // task-025 가드: ANALYSIS_STALL_MS(20분) 초과면 finalize로 고아 마감 후 통과
+  test('§9-C: 시효 초과(임계 1분 후) RUNNING → finalize 후 통과 (신규: 고아 마감)', async () => {
+    // task-025 가드: ANALYSIS_STALL_MS 초과면 finalize로 고아 마감 후 통과
     const now = new Date()
-    const twentyOneMinutesAgo = new Date(now.getTime() - 21 * 60 * 1000)
+    const pastDeadline = new Date(now.getTime() - (ANALYSIS_STALL_MS + 60_000))
 
     ;(prisma.analysis.findFirst as jest.Mock).mockResolvedValue({
       id: 'an-orphan',
-      createdAt: twentyOneMinutesAgo,
+      createdAt: pastDeadline,
     })
     ;(finalizeOrphanAnalysis as jest.Mock).mockResolvedValue('finalized')
     ;(checkAndCharge as jest.Mock).mockResolvedValue({

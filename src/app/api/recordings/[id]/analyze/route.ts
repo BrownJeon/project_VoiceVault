@@ -31,7 +31,8 @@
  * 원래 이 가드는 RUNNING 행의 **존재만** 봤다. 그래서 분석 중 pm2가 재기동되면 그 행이
  * 영원히 남아 **그 템플릿은 다시는 분석할 수 없었다** — 사용자에겐 버튼이 그냥 비활성으로
  * 보이고 원인을 알 방법이 없는 영구 차단이었다. 분석의 최악 합법 실행시간이 예산에서
- * 유도되는 **결정적 20분**이라(`progressStages.ANALYSIS_STALL_MS`), 그보다 오래된 RUNNING은
+ * 유도되는 **결정적 상한**이라(`progressStages.ANALYSIS_STALL_MS` — task-035에서 예산에 큐
+ * 대기가 들어가며 20분 → 39분), 그보다 오래된 RUNNING은
  * 고아라고 단정할 수 있다. 이제 그런 행은 `finalizeOrphanAnalysis`로 마감(+환불)한 뒤
  * 그대로 통과시킨다. 정리 계약 전체는 `lib/recordings/orphanCleanup.ts` 헤더 참고.
  *
@@ -135,7 +136,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       if (Date.now() - running.createdAt.getTime() <= ANALYSIS_STALL_MS) {
         return { kind: 'duplicate', analysisId: running.id }
       }
-      // 시효를 넘긴 RUNNING은 고아다(사양 §1 — 분석 상한이 결정적 20분이라 그 뒤에도
+      // 시효를 넘긴 RUNNING은 고아다(사양 §1 — 분석 상한이 결정적이라 그 뒤에도
       // RUNNING이면 남은 가능성은 프로세스 재기동·기록 트랜잭션 실패뿐이다). **409 영구
       // 차단이 가드에서 태어났으므로 가드에서 죽인다** — 여기서 마감하고 그대로 통과시킨다.
       // 이 자리는 `withUserLock(analyzeLockKey)` 임계구역 **안**이라 마감 → 선차감 → 새

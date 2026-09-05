@@ -153,7 +153,7 @@ describe('POST /api/recordings/[id]/analyze — 비동기 실패 노출·환불'
     await backgroundJob()
 
     expect((prisma.analysis.update as jest.Mock).mock.calls[0][0].data.status).toBe('FAILED')
-    expect(persistedErrorMessage()).toContain('200초')
+    expect(persistedErrorMessage()).toContain('3분') // 200초 상한 → 분 단위 표기(task-035 §5)
   })
 
   test('R2 — 시간 초과 사유가 errorMessage에 남는다(폴링이 읽는 유일한 채널)', async () => {
@@ -162,7 +162,7 @@ describe('POST /api/recordings/[id]/analyze — 비동기 실패 노출·환불'
     await call()
     await backgroundJob()
 
-    expect(persistedErrorMessage()).toContain('200초')
+    expect(persistedErrorMessage()).toContain('3분') // 200초 상한 → 분 단위 표기(task-035 §5)
     expect(persistedErrorMessage()).toContain('다시 시도')
     expect(persistedErrorMessage()).not.toBe('분석 중 오류가 발생했습니다')
   })
@@ -179,7 +179,9 @@ describe('POST /api/recordings/[id]/analyze — 비동기 실패 노출·환불'
     expect(saved).toContain(SCHEMA_FAILURE_HEADLINE)
     expect(saved).toContain('summary: 필수 필드 누락')
     expect(saved).toContain('items: 타입 오류')
-    expect(saved).not.toContain('초를 넘겨') // 시간 초과 문구와 섞이지 않는다
+    // task-035 §5 이후 시간 초과 문구는 "상한(3분)을 넘겨 중단됐습니다"라 '초를 넘겨'가
+    // 더는 그 문구의 지문이 아니다. 대조 대상을 실제로 남는 꼬리말로 바꾼다(의도 동일).
+    expect(saved).not.toContain('넘겨 중단됐습니다') // 시간 초과 문구와 섞이지 않는다
   })
 
   test('R2 — 원인을 특정할 수 없는 실패는 아무것도 단정하지 않는다', async () => {

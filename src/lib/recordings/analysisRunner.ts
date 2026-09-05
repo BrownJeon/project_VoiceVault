@@ -38,6 +38,7 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { LlmTimeoutError, type LlmMessage } from '@/lib/ai/llmClient'
 import { runJsonAnalysis, AnalysisSchemaError } from '@/lib/ai/schemaValidate'
+import { countPromptChars, resolveBackgroundLlmTimeoutMs } from '@/lib/ai/llmBudget'
 import { regenerateRecordingDerivatives } from '@/lib/recordings/derivatives'
 import { refundCharge, refundReasonFor, type ChargeSuccess } from '@/lib/billing/usageMeter'
 
@@ -65,7 +66,7 @@ export interface AnalysisJobParams {
  */
 export function classifyAnalysisFailure(e: unknown): string {
   if (e instanceof LlmTimeoutError) {
-    return `분석이 응답 시간 상한(${e.timeoutSec}초)을 넘겨 중단됐습니다. 잠시 후 다시 시도해 주세요.`
+    return `분석이 응답 시간 상한(${e.timeoutLabel})을 넘겨 중단됐습니다. 잠시 후 다시 시도해 주세요.`
   }
   if (e instanceof AnalysisSchemaError) {
     return [SCHEMA_FAILURE_HEADLINE, ...e.violations].join('\n')
@@ -85,6 +86,12 @@ export async function runAnalysisJob(p: AnalysisJobParams): Promise<void> {
       messages: p.messages,
       schema: p.schema,
       callOpts: { temperature: 0.2 }, // 상한은 llmBudget이 프롬프트 길이에서 유도(task-021)
+      // **백그라운드 예산(task-035)** — 기본 유도(`chatMessages`)는 생성 시간만 모델링해
+      // 큐 대기가 빠져 있다. 이 경로는 이미 요청 밖이라 nginx 600초에 묶여 있지 않으므로
+      // 앞선 한 건을 기다릴 수 있다(llmBudget.ts §백그라운드 천장).
+      // **시도마다** 다시 계산하는 이유는 재시도 프롬프트가 1차보다 ≈9,000자 크기 때문이다 —
+      // 1차 값을 재사용하면 더 큰 프롬프트에 더 작은 예산을 주게 된다.
+      resolveTimeoutMs: (messages) => resolveBackgroundLlmTimeoutMs(countPromptChars(messages)),
     })
 
     await prisma.$transaction([

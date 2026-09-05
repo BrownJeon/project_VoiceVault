@@ -101,6 +101,12 @@
  * 결함을 그대로 되살린다. 이건 값이 아니라 **구조**의 문제이고 남은 처방은 하나다:
  * **분석을 fire-and-forget + 폴링으로 돌려 nginx 600초에서 떼어내는 것.** 별도 라운드다.
  *
+ * → **그 별도 라운드가 task-035다(아래 §백그라운드 천장).** 분석은 task-022에서, Ask는
+ *   task-032에서 이미 fire-and-forget이 됐고, 5라운드가 그 위에서 실제로 천장을 떼어냈다.
+ *   **R2는 두 백그라운드 경로에서만 해소된다.** 재시도가 남아 있는 동기 경로(추천·마인드맵·
+ *   공유 포맷)는 여전히 이 절의 산수를 따르지만, 그쪽 프롬프트는 전사 전체가 아니라 발췌·
+ *   분석결과라 훨씬 작다(추천은 전사 head 1,500자 → 누적 427.5초로 600초 안).
+ *
  * ── 모델 교체 후 실측 (task-034, 2026-09-04) — **표만 늘린다. 계수·천장은 그대로다.** ──
  * 라이브에서 실패한 그 조합(강의노트 × 488세그먼트)을 DB에서 그대로 재조립한
  * promptChars=**20,433** 프롬프트를 후보 모델에 **각 1회씩** 보낸 값이다.
@@ -117,6 +123,44 @@
  * 분석은 이미 fire-and-forget이라 화면을 붙잡지도 않는다. 재산출은 새 모델의
  * `[llmClient] /v1/chat 완료` 로그가 20건쯤 쌓여 **변동폭을 다시 잰 뒤**에 한다 — 그때 비로소
  * §변동폭이 "원인 미확정"으로 남긴 항목이 닫힌다.
+ *
+ * ── 백그라운드 천장: 예산에 **큐 대기**를 더한다 (task-035, 5라운드) ─────────
+ * 위의 모든 값은 **생성 시간**만 모델링한다. 그런데 라이브에서 Ask가
+ * `"시간 상한(123초)을 넘겨 중단"`으로 실패한 건의 원인은 생성이 아니라 **큐 대기**였다:
+ * 14:49:41에 promptChars=20,837 작업이 시작 → 14:50:23에 Ask가 그 **뒤에 줄을 섰고** →
+ * 14:52:26에 자기 예산 123초를 다 써 포기했는데 → 앞 작업은 **2초 뒤인 14:52:28에 끝났다.**
+ * 교차 증거: 같은 2,365자 요청이 한산할 때 14.8초, 혼잡할 때 82.4초(5.5배). 동시 3건 실측은
+ * 3.5 / 10.1 / 14.7초로 **완전 직렬**이었다(`OLLAMA_NUM_PARALLEL` 미설정, M4 1대를 다른 5개
+ * 프로젝트가 공유).
+ *
+ * 동기 경로에서는 큐 대기를 예산에 넣지 않는 것이 옳다 — nginx 600초가 진짜 상한이라 그 안에
+ * 못 끝내면 어차피 504이고, 더 기다려 봐야 사용자는 우리 안내 대신 504를 본다. 하지만
+ * **백그라운드 경로는 nginx 요청을 붙잡고 있지 않다.** 그쪽에서 예산을 생성 시간으로만 잡는
+ * 것은 "내 앞에 한 건이 있다"는 흔한 상황을 실패로 부르는 것과 같다.
+ *
+ *     LLM_QUEUE_ALLOWANCE_MS       = LLM_MAX_TIMEOUT_MS            (= 570초)
+ *     LLM_BACKGROUND_MAX_TIMEOUT_MS = LLM_MAX_TIMEOUT_MS × 2       (= 1,140초 = 19분)
+ *
+ * 대기 몫을 **발명하지 않고 유도한다**: 모든 호출자가 자기 예산에서 스스로 중단하고 어떤
+ * 예산도 `LLM_MAX_TIMEOUT_MS`를 넘지 않으므로, "내 앞의 한 건"이 점유할 수 있는 시간의 상한이
+ * 정확히 그 값이다. 즉 이 항은 계수 재산출이 아니라 **모델에 없던 항을 더하는 것**이고,
+ * 그래서 §실측 회귀(`LLM_BASE_TIMEOUT_MS`·`LLM_MS_PER_1K_PROMPT_CHARS`)는 손대지 않는다.
+ *
+ * 대기 1건분만 덮는다(2건·3건이 아니라). 더 늘리면 "죽은 러너"와 "줄 선 러너"를 구분하는
+ * 시간이 그만큼 길어지는데, 그 구분을 실제로 하는 것은 `ASK_STALL_MS`·`ANALYSIS_STALL_MS`이고
+ * 그 둘도 이 천장에서 유도되므로 **고아 마감이 통째로 뒤로 밀린다**. 큐가 두 건 이상 밀리는
+ * 상황의 처방은 예산이 아니라 큐 가시화·우선순위이며 그건 사용자 요건을 받아 따로 설계한다.
+ *
+ * **이 천장을 쓰는 경로는 진짜 백그라운드 둘뿐이다** — `ask/askRunner.ts`,
+ * `recordings/analysisRunner.ts`. 동기 경로(마인드맵·템플릿 추천·공유 포맷)는 nginx 600초에
+ * 올바르게 묶여 있으므로 계속 `resolveLlmTimeoutMs`를 쓴다. 거기서 이 값을 쓰면 사용자는
+ * 우리 안내 대신 **nginx 504**를 본다.
+ *
+ * **함께 움직여야 하는 것(회귀 위험)**: 고아 판정 임계 두 개가 이 천장에서 유도된다
+ * (`ask/orphanCleanup.ASK_STALL_MS` · `recordings/progressStages.ANALYSIS_STALL_MS`).
+ * 한쪽만 올리면 **아직 살아서 도는 작업을 고아로 오판해 마감·환불**한다. 반면
+ * `ANALYSIS_SLOW_NOTICE_MS`는 죽이는 임계가 아니라 알림이라 **일부러 `LLM_MAX_TIMEOUT_MS`에
+ * 남겨 뒀다**(그쪽 주석 참고).
  */
 import type { LlmMessage } from './llmClient'
 
@@ -165,4 +209,35 @@ export function resolveLlmTimeoutMs(promptChars: number): number {
   if (!Number.isFinite(promptChars) || promptChars <= 0) return LLM_BASE_TIMEOUT_MS
   const scaled = Math.ceil(promptChars / 1000) * LLM_MS_PER_1K_PROMPT_CHARS
   return Math.min(LLM_MAX_TIMEOUT_MS, LLM_BASE_TIMEOUT_MS + scaled)
+}
+
+/**
+ * 백그라운드 요청이 **"내 앞의 한 건"을 기다릴 수 있는 최대 시간**(위 §백그라운드 천장).
+ *
+ * 발명값이 아니라 유도값이다 — 모든 호출자가 자기 예산에서 스스로 중단하고 어떤 예산도
+ * `LLM_MAX_TIMEOUT_MS`를 넘지 않으므로, 앞선 한 건이 M4를 점유할 수 있는 시간의 상한이
+ * 정확히 그 값이다. `LLM_MAX_TIMEOUT_MS`가 바뀌면 이 값도 따라온다.
+ */
+export const LLM_QUEUE_ALLOWANCE_MS = LLM_MAX_TIMEOUT_MS
+
+/**
+ * 백그라운드 경로의 천장(= 생성 상한 + 대기 1건분). 동기 경로와 달리 nginx 요청을 붙잡지
+ * 않으므로 600초 벽이 적용되지 않는다 — **그래서 이 값은 의도적으로 그 벽보다 크다.**
+ *
+ * **동기 경로에서 쓰지 마라.** 마인드맵·템플릿 추천·공유 포맷은 요청 하나의 수명 안에서
+ * 끝나야 하고, 거기서 이 값을 쓰면 사용자는 우리 `LlmTimeoutError` 안내 대신 nginx 504를 본다.
+ */
+export const LLM_BACKGROUND_MAX_TIMEOUT_MS = LLM_MAX_TIMEOUT_MS + LLM_QUEUE_ALLOWANCE_MS
+
+/**
+ * 백그라운드 호출 1회의 예산 = `resolveLlmTimeoutMs(promptChars) + 대기 1건분`, 천장에서 절단.
+ *
+ * `min`은 사실상 항상 통과한다(`resolveLlmTimeoutMs ≤ LLM_MAX_TIMEOUT_MS`이므로 합이 천장을
+ * 넘을 수 없다). 그래도 남겨 두는 이유는 **불변식을 코드에 적어 두기 위해서다** — 생성 예산
+ * 쪽 계수가 바뀌어도 백그라운드 예산이 천장을 넘어가지 않는다.
+ *
+ * 비유한/비양수 입력이 바닥값으로 떨어지는 성질은 `resolveLlmTimeoutMs`에서 그대로 물려받는다.
+ */
+export function resolveBackgroundLlmTimeoutMs(promptChars: number): number {
+  return Math.min(LLM_BACKGROUND_MAX_TIMEOUT_MS, resolveLlmTimeoutMs(promptChars) + LLM_QUEUE_ALLOWANCE_MS)
 }

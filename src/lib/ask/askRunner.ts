@@ -31,6 +31,7 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db'
 import { kbSearch, ASK_KB_COLLECTION, type KbSearchHit } from '@/lib/ai/kbClient'
 import { chatMessages, LlmTimeoutError, type LlmMessage } from '@/lib/ai/llmClient'
+import { countPromptChars, resolveBackgroundLlmTimeoutMs } from '@/lib/ai/llmBudget'
 import { hitsToSources, buildAskMessages, parseCitedIndices, buildCitations } from '@/lib/ai/askPrompt'
 import { refundCharge, refundReasonFor, type ChargeSuccess } from '@/lib/billing/usageMeter'
 
@@ -69,7 +70,7 @@ export interface AskJobParams {
  */
 export function classifyAskFailure(e: unknown): string {
   if (e instanceof LlmTimeoutError) {
-    return `응답 생성이 시간 상한(${e.timeoutSec}초)을 넘겨 중단됐습니다. 잠시 후 다시 시도해 주세요.`
+    return `응답 생성이 시간 상한(${e.timeoutLabel})을 넘겨 중단됐습니다. 잠시 후 다시 시도해 주세요.`
   }
   return ASK_GENERIC_FAILURE_MESSAGE
 }
@@ -91,8 +92,15 @@ export async function runAskJob(p: AskJobParams): Promise<void> {
 
     const sources = hitsToSources(hits)
     const messages = buildAskMessages(p.question, sources, p.history)
-    // 상한은 llmBudget이 프롬프트 길이에서 유도한다(task-021).
-    const answer = await chatMessages(messages, { temperature: 0.2 })
+    // 상한은 llmBudget이 프롬프트 길이에서 유도한다(task-021). **여기만 백그라운드 예산을
+    // 명시로 넘긴다(task-035)** — `chatMessages`의 기본 유도는 동기 경로용(생성 시간만
+    // 모델링)이라 큐 대기가 빠져 있고, 라이브에서 Ask를 죽인 것이 바로 그 대기였다
+    // (앞 작업이 끝나기 2초 전에 자기 예산을 다 써 포기했다 — llmBudget.ts §백그라운드 천장).
+    // 이 경로는 이미 요청 밖이라 nginx 600초에 묶여 있지 않아서 기다릴 수 있다.
+    const answer = await chatMessages(messages, {
+      temperature: 0.2,
+      timeoutMs: resolveBackgroundLlmTimeoutMs(countPromptChars(messages)),
+    })
 
     const citations = buildCitations(sources, parseCitedIndices(answer))
 
