@@ -2,7 +2,7 @@
 type: task
 id: task-035
 title: 백그라운드 LLM 경로의 예산에 큐 대기 시간을 포함
-status: in-progress
+status: done
 created: 2026-09-05
 tags: [type/task, domain/ai, domain/ask, domain/billing]
 aliases: [백그라운드 예산, 큐 대기 상한]
@@ -106,3 +106,48 @@ resolveBackgroundLlmTimeoutMs(promptChars) =
 큐 가시화·대기 순번 안내·우선순위(대화형 > 배치)는 **사용자 요건을 받아 다시 설계**한다.
 `OLLAMA_NUM_PARALLEL`은 공유 서버 설정이라 승인 없이 건드리지 않는다 —
 그리고 **총 처리량을 늘리지 못한다**(같은 CPU를 쪼개 쓰는 공정성 개선일 뿐).
+
+## 8. 결과 (배포 `d8fb3fb`)
+
+### 값
+| 상수 | 이전 | 이후 |
+|---|---|---|
+| `LLM_BACKGROUND_MAX_TIMEOUT_MS` | — | **1,140초(19분)** |
+| Ask 예산(1,569자 기준) | 123초 | **693초(12분)** |
+| `ASK_STALL_MS` | 11분 | **20.5분** |
+| `ANALYSIS_STALL_MS` | 20분 | **39분** |
+| `ANALYSIS_SLOW_NOTICE_MS` | 10분 | **10분(유지)** |
+| 동기 경로 예산 | — | **불변**(회귀 계수·`LLM_MAX_TIMEOUT_MS` 미변경) |
+
+사용자 문구는 상수에서 파생되므로 자동 추종(`ASK_STALL_MIN`=21분, `ANALYSIS_STALL_MIN`=39분).
+
+### ★ 라이브 실측 — **Ask가 배포 이래 처음으로 답변을 완성했다**
+```
+POST → HTTP 202 (1.1초)
+17초 후 → DONE
+"주짓수 수업에서 교사는 학습자에게 특정 동작을 반복 연습하라고 지시했습니다.[출처1] …"
+인용 3건
+```
+§8(task-032)에 기록한 "ASSISTANT DONE 0건"이 이 라운드로 닫혔다.
+
+### 검증
+QA 신규 4스위트 19테스트. **이번 라운드의 산출물은 값이 아니라 결합을 고정하는 가드다.**
+변이 2건 FAIL 확인 후 원복:
+1. 임계만 옛 유도(`LLM_MAX_TIMEOUT_MS`)로 되돌림 → `Expected: > 2280000 / Received: 1200000`
+2. 러너의 예산 배선 제거 → 새 가드 5건 FAIL. **같은 변이에서 기존 `failureSurface` 가드는
+   8/8 통과** — Developer가 지적한 사각지대가 실증됐고 새 가드가 그것을 메운다.
+
+jest **123스위트 1504통과**.
+
+### 이 라운드에서 드러난 기존 결함 2건 (Developer/QA가 고침)
+- `recordings/__tests__/orphanCleanup.test.ts`가 **임계를 로컬에 복제**(`const ANALYSIS_STALL_MS
+  = 20*60*1000`)하고 있어, 실제 임계가 바뀌어도 자기 복제본과만 비교해 **가드 구실을 못 하고
+  있었다.** 실제 import로 교체.
+- `failureSurface.test.ts`의 `not.toContain('초를 넘겨')`는 원문이 `상한(N초)을 넘겨` 형태라
+  **그 부분열이 애초에 등장한 적이 없는 vacuous 단언**이었다. 실제 지문으로 교체.
+
+## 9. 남은 것 — 사용자 요건 대기
+
+큐 가시화·대기 순번 안내·우선순위(대화형 > 배치)는 사용자가 **요건을 정한 뒤 다시 설계**하기로
+했다. 이번 변경은 "2초 차이로 실패"를 없앨 뿐 **처리량을 늘리지 않는다** —
+M4 한 대에 모델 하나, 요청은 직렬이고 5개 프로젝트가 공유한다는 사실은 그대로다.
