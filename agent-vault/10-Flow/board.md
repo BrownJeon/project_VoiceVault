@@ -18,9 +18,24 @@ tags:
   트리거) → [[task-034-b1-failures]]
 
 - ~~C-1 전사 24k자 절단 ↔ LLM 타임아웃~~ → **2026-09-04 변경 불필요로 닫음**. Analyst 실측: 타임아웃과 프롬프트 크기는 **무관**(promptChars=337짜리 Ask도 초과했다). 실제 녹음이 18.4~18.8k자라 24k에 닿지도 않는다(24,000자 ≈ 43분). **43분 이상 녹음이 생기면 앞부분 반영 여부를 눈으로 확인할 것** → [[task-034-b1-failures]]
-- C-2 `mindmap`·`ask`·`share` 동기 경로 — **실측이 아예 없다**
+- ~~C-2 `mindmap`·`ask`·`share` 동기 경로~~ → **2026-09-09 실측 완료로 닫음.** 속도는 문제가
+  아니었다(최대 141.6초, 예산·nginx 600초에 한참 못 미침). 대신 **신뢰성 결함 2건**이 나왔다 —
+  실데이터 12회 중 **4회 실패(502)**. 원인은 하나로 수렴: `SYSTEM_ANALYZE`에만 있는
+  *"응답은 JSON 객체 하나뿐"* 지시문이 **mindmap·share 프롬프트에는 없다**(+마인드맵은 스키마가
+  말단 `children`을 요구하는데 프롬프트가 안 알려줌). Ask는 [[task-032-ask-background]]로
+  이미 백그라운드라 대상 아님 → [[task-036-sync-path-measurement]]
 - C-3 whisper `max_memory_restart: 8G`의 60분 적정성 (35분은 통과, 피크 미기록)
 - C-4 diarize 계수 수집 — 라운드 C 로그가 **자동으로 쌓이는 중**. 표본 2건 이상이면 잠정 임계 확정
+
+**C군 추가 — 모델 교체 시 재확인**
+- C-6 **`AI_API_MODEL` 교체 시 구조화 JSON 경로 전수 재실측** 🟡 — [[task-037-json-directive-fix]] 후속.
+  `SYSTEM_FORMAT`은 `subject`/`text`/`html`을 산문으로 설명할 뿐 **"이 세 키만"이라는 배타 표현이 없다**
+  (`FORMAT_SCHEMA`도 `additionalProperties: false`다). 지금 qwen에서는 1차 통과 7/7이라 **건드리지 않는다** —
+  검증된 것을 근거 없이 바꾸지 않는다는 이 라운드 원칙 그대로다. 다만 마인드맵이 노드에 `id`를 붙여
+  전 노드가 걸렸던 것과 **같은 자리**라, 모델이 바뀌면 재발할 수 있다.
+  **착수 조건: `AI_API_MODEL` 교체.** 그때 분석 경로만 e2e 하지 말고 `scripts/_measure-sync-paths.ts`로
+  **마인드맵·공유·추천까지 함께** 재실측할 것 — [[task-034-b1-failures]]가 모델을 바꾸며 분석 경로만
+  검증해서 이 결함이 숨었던 공백이 정확히 그것이다.
 
 **D군 — 정합성·기술 부채**
 - D-2 전사 편집 키 입력당 전 세그먼트 리렌더(22배, 실측 완료) — B-1 체감 확인 후 착수 판단
@@ -50,19 +65,39 @@ tags:
 
 > **A군 전부 완료**(A-1·A-2·A-3·A-4 + D-1). **B-1은 Doing(사용자 순회 대기).** 남은 것: **B-2 → C군 → D군.**
 
-- **B-2 라이브 브라우저 E2E 52시나리오** 🟡 — 소유 세션 `voicevault-b6` 조율 필요.
-  task-023으로 화면이 크게 바뀌어 시나리오 갱신 선행. **B-1 이후 권장** → [[task-014-live-browser-e2e]]
+- **B-2 라이브 브라우저 E2E — 시나리오 갱신 완료, 실행만 남음** 🟡 → [[task-014-live-browser-e2e]]
+  **2026-09-18([[task-037-json-directive-fix]]): 선행 조건이던 시나리오 갱신을 끝냈다.**
+  원본 55행 전수 처리(유효 41 · 갱신 14 · 폐기 0) + **신규 16건**(프로필/데이터주권 Part L 6건,
+  태그관리 Part M 4건, 노트북 배정 2건, 검색 mode 2건 등) = **총 71건**.
+  남은 것은 **실제 브라우저 실행뿐 — 사용자 승인 대기**(선결 조건은 task-014 갱신 섹션 참조:
+  MEMBER 시나리오용 보조 Google 계정·초대코드, M4 응답성 사전 확인, L5는 최종 제출 금지).
 
 ## Doing
 
-- **B-1 실기기 육안 확인 → 1차 순회 완료** 🟠 → [[task-033-b1-device-verification]]
-  **2026-09-04: 사용자 순회 완료. 28항목 중 통과 20 · 실패 4 · 해당없음 4.**
-  실패 4건은 [[task-034-b1-failures]]로 분리. F3·F4(공유 2건)는 **오탐**으로 확정돼 점검표를
-  고쳐 재발행했다(재검증 대기). `cite-chip`·`native-select` 재검증도 함께 대기.
+- **B-1 실기기 육안 확인 → 코드 레벨 재검증 완료, 육안 6건만 남음** 🟠
+  → [[task-033-b1-device-verification]] · [[task-034-b1-failures]]
+  **2026-09-04: 사용자 순회 완료(28항목 중 통과 20 · 실패 4 · 해당없음 4).**
+  **2026-09-18([[task-037-json-directive-fix]]): 재검증 대기분을 코드로 전수 판정했다.**
+  `cite-chip`(모양 일관성·줄겹침)·`edit-touch` **해소 확정**. 대신
+  **`native-select` 폰트 16px 미만(iOS Safari 자동확대 유발)이 코드에 남아 있음을 새로 확인** —
+  전 프로젝트 `<select>`가 `text-sm`/`text-xs`. 수정 diff는 task-037에 첨부, **적용 여부 사용자 판단 대기**.
+  나머지 **6건은 실기기 육안 필수**(native-select 옵션목록·native-file·scroll-jump·export-start·
+  export-timeout·prog-silence) — 확인 절차는 task-037 (B) 표 참조.
 
 ## Review
 
 ## Done
+
+- **task-037 mindmap·share 502 소멸 — 실패 4/14 → 0/14, 1차 통과 0/14 → 14/14 (2026-09-18)** —
+  [[task-036-sync-path-measurement]]가 실측으로 찾은 신뢰성 결함을 수정하고 **같은 하네스·같은
+  표본으로 재실측해 확인**했다. 수정은 세 줄 수준이다: `SYSTEM_MINDMAP`·`SYSTEM_FORMAT`에
+  `SYSTEM_ANALYZE`의 "응답은 JSON 객체 하나뿐" 문장 이식 + `MINDMAP_SCHEMA.required`를
+  `['title']`로 완화 + **`SYSTEM_MINDMAP`에 노드 키 명시**.
+  마지막 항목이 핵심이었다 — 1·2번만으로는 실패율만 0이 되고 마인드맵 1차 통과는 0/7 그대로였는데,
+  원문을 포착해 보니 **모델이 모든 노드에 `id`를 붙여** `additionalProperties: false`에 걸리고 있었다.
+  스키마는 유지한 채 프롬프트에 키를 명시해 해결. 소요시간도 같이 줄었다(마인드맵 33.3→21.4초,
+  공유 141.6→44.4초). 검증: typecheck 0 · lint 0 errors · **1,511 tests** · 하네스 exit 0.
+  **미커밋·미배포 상태** → [[task-037-json-directive-fix]]
 
 - **task-035 백그라운드 LLM 예산에 큐 대기 반영 (2026-09-05)** — Ask "상한 123초 초과" 실패는 고장이 아니라
   **큐 대기**였다(앞 작업 완료 2초 전에 포기). Ask·분석은 이미 fire-and-forget이라 nginx 600초 밖에 있으므로

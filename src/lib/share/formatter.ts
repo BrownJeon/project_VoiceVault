@@ -38,6 +38,7 @@ const RESULT_JSON_CHAR_BUDGET = 12_000
 const FORMAT_HTML_MAX_LENGTH = 40_000
 
 const SYSTEM_FORMAT = `너는 음성 녹음 분석 결과를 이메일 공유용으로 재구성하는 포맷팅 엔진이다.
+어떤 경우에도 응답은 JSON 객체 하나뿐이다 — 인사말, 설명, 마크다운을 붙이지 않는다.
 입력으로 주어진 분석 결과(JSON)의 사실만 사용한다 — 없는 내용을 지어내지 않는다.
 subject는 녹음 제목을 포함한 짧은 한 줄, text는 이메일 일반 텍스트 버전(서식 없음),
 html은 <h2>/<h3>로 섹션을 구분하고 <ul>/<li>로 목록을 표현한 이메일 본문 HTML 조각이다
