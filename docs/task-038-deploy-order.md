@@ -17,7 +17,7 @@
 |---|---|
 | 라이브 DB (`192.168.219.154:3306` / `voicevault`) | `ProofreadJob`·`ProofreadSuggestion` 테이블 **이미 생성됨** |
 | 라이브 앱 (pm2 `voicevault`, 포트 3008) | **구버전 실행 중** — 새 테이블을 전혀 참조하지 않음 |
-| 커밋 | `3480e28` — NFS 소스에 이미 있음 (푸시 안 함, 같은 파일시스템이라 푸시 불필요) |
+| 커밋 | `3480e28` — NFS 소스에 이미 있음. 그 뒤로 task-039(안드로이드)·배포 워크플로우 커밋이 더 쌓였다(§2 참고) |
 
 구버전은 새 테이블을 모르므로 부작용이 없다. 서두를 필요 없고, 중간에 멈춰도 라이브는 멀쩡하다.
 
@@ -44,8 +44,8 @@
 ```bash
 cd <VoiceVault 프로젝트 루트>
 
-# ① 커밋이 보이는가
-git log --oneline -1
+# ① task-038 커밋이 이력에 있는가 (그 뒤로 커밋이 더 쌓였으므로 -1로 보면 안 된다)
+git log --oneline | grep 3480e28
 # 기대: 3480e28 task-038: 전사 교정(오인식 단어 검출·일괄 적용) 구현
 
 # ② 신규 파일이 있는가
@@ -57,20 +57,42 @@ pm2 list
 # 기대: voicevault(online), voicevault-whisper(online)
 ```
 
-**①이 다른 커밋이면 멈춰라.** 다른 세션이 뭔가 했다는 뜻이다.
+**①이 안 나오면 멈춰라.** task-038이 아직 이 트리에 없다는 뜻이다.
+
+⚠️ **이 트리에는 task-038 말고 다른 작업도 함께 들어 있다.** `3480e28` 이후 `d306c2e`(task-039 안드로이드 APK + Capacitor + 네이티브 로그인 교환)와 `9744b1e`(배포 워크플로우·deployer 역할)가 쌓였다. 즉 이번 재기동은 **task-038만 올리는 게 아니라 그 세 덩어리를 한꺼번에 올린다.** 배포 후 이상이 보이면 교정 기능만 의심하지 말 것 — 특히 **로그인 경로가 task-039로 바뀌었다**(`src/app/api/auth/*`, `src/lib/auth/oauth/*`). §4 체크리스트에 로그인 확인을 넣어둔 이유다.
 
 ---
 
 ## 3. 배포
 
-### 3-1. Prisma Client 재생성 — 빌드보다 먼저
+### 3-0. 의존성 동기화 — `package.json`이 바뀌었으면 먼저
 
-**중요**: `scripts/sync-local.sh`는 `src/`·`public/`·설정·`scripts/`만 옮기고 **`prisma/`는 동기화하지 않는다.** 스키마를 수동으로 복사해야 한다. 안 하면 구 Client가 남아 `prisma.proofreadJob`이 `undefined`가 되고 `[교정]`이 500으로 죽는다.
+task-039(안드로이드 APK)로 `package.json`에 Capacitor 의존성이 추가됐다. 미러의 `node_modules`가 그보다 오래됐으면 **빌드가 `capacitor.config.ts(30,38): error TS2307: Cannot find module '@capacitor/cli'`로 죽는다** — 맥에서 실제로 밟았다. 타입 체크가 `capacitor.config.ts`까지 훑기 때문에 앱 코드와 무관하게 전체 빌드가 멈춘다.
 
 ```bash
-cp prisma/schema.prisma ~/.node-local/voicevault/prisma/schema.prisma
+cd ~/.node-local/voicevault && npm install --no-audit --no-fund
+```
+`sync-local.sh`가 `package.json`은 복사하지만 `npm install`은 돌리지 않는다(스크립트 주석이 그렇게 예고한다). 위 오류가 나면 이 단계를 건너뛴 것이다.
+
+### 3-1. Prisma Client 재생성 — 빌드보다 먼저
+
+```bash
+cd <프로젝트 루트> && bash scripts/sync-local.sh     # prisma/도 함께 미러된다
 cd ~/.node-local/voicevault && ./node_modules/.bin/prisma generate
 ```
+
+> 이전 판 작업서는 "`sync-local.sh`가 `prisma/`를 동기화하지 않으니 수동 복사하라"고 안내했다. **그 결함은 2026-09-18에 고쳐졌다**(`scripts/sync-local.sh:26-30` — 주석이 task-038 배포에서 겪은 이 문제를 근거로 남아 있다). 이제 `sync-local.sh`만 돌리면 된다.
+
+#### ★ generate 결과를 반드시 검증하라 — 조용히 실패한다
+
+`prisma generate`가 **구 스키마로 돌고도 성공 메시지를 내는 경우를 맥에서 실측했다.** 명령은 `✔ Generated Prisma Client`로 끝났는데 생성된 클라이언트에 신규 모델이 하나도 없었다. 그 상태로 배포하면 `[교정]`이 500으로 죽고, 원인은 로그만 봐서는 드러나지 않는다.
+
+```bash
+cd ~/.node-local/voicevault
+grep -c "proofreadJob" node_modules/.prisma/client/index.d.ts   # 0이면 실패
+grep -c "appAuthCode" node_modules/.prisma/client/index.d.ts    # 0이면 실패(task-039 모델)
+```
+**둘 중 하나라도 `0`이면 `prisma generate`를 다시 돌리고 이 확인을 반복하라.** 맥에서는 재실행 한 번으로 각각 71·90이 됐다.
 
 ⚠️ **`npx prisma`를 쓰지 마라.** 프로젝트 루트(NFS)에 `node_modules`가 없어서 npx가 레지스트리에서 **Prisma 8 RC를 받아오려다 실패**한다(맥에서 실측). 반드시 `~/.node-local/voicevault/node_modules/.bin/prisma`를 직접 호출한다.
 
@@ -110,12 +132,20 @@ curl -s -o /dev/null -w "%{http_code}\n" http://localhost:3008/login   # 기대:
 
 ### 4-1. 화면 확인
 
-브라우저에서 `https://voice.미라클펭귄.com` 로그인 → 녹음 → `검증-전체경로-2차` 상세.
+브라우저에서 `https://voice.미라클펭귄.com` 접속.
+
+- [ ] **Google 로그인이 정상 동작한다** ← task-039가 OAuth 경로를 손댔으므로 교정보다 먼저 확인할 것. 여기서 막히면 교정은 볼 수도 없다
+
+로그인 후 → 녹음 → `검증-전체경로-2차` 상세.
 
 - [ ] **"전사 결과" 헤딩 옆에 `[교정]` 버튼이 보인다** ← 이 기능의 존재 자체
 - [ ] 누르면 버튼 라벨이 `검사 중…`으로 바뀌고 `1개 구간 중 0개 검사 완료` 류 진행 표시가 뜬다
 - [ ] 3초 간격으로 진행이 갱신된다(폴링)
 - [ ] 끝나면 제안 목록 또는 `의심되는 단어를 찾지 못했습니다.`가 뜬다
+
+또한 같은 화면의 **템플릿 분석** 절에서:
+- [ ] `추천 템플릿을 불러오지 못했습니다` 문구가 **더 이상 뜨지 않는다** — 자동 템플릿 추천은 2026-09-18에 제거됐다(사용자 요청)
+- [ ] 템플릿 셀렉트 기본값이 `선택하세요`이고, 고르기 전까지 `[분석 실행]`이 비활성이다 (추천이 1순위를 자동 선택해주던 동작도 함께 사라졌다)
 
 **제안이 0건이어도 실패가 아니다.** 30초 음원이라 오인식이 없을 수 있다. 중요한 건 `DONE`으로 끝나는 것이다.
 
@@ -215,7 +245,7 @@ pm2 restart voicevault --update-env   # 코드를 되돌린 뒤
 
 - `prisma db push` 재실행 (이미 완료)
 - `voicevault-whisper` 재기동 (범위 밖, 모델 재로딩 비용)
-- `git push` (맥 세션에서 의도적으로 보류 중)
+- `git push` — 맥 세션이 처리한다(이미 푸시됐을 수 있다). 배포 중에 새 커밋을 만들지 마라
 - `.env` 편집·커밋
 - `~/.node-local/voicevault/src/` 직접 편집 — **거기는 실행 전용 미러다.** 편집 대상은 NFS 쪽 `src/`뿐이고, 미러는 다음 빌드 때 `rsync --delete`로 덮여 사라진다
 - 사용자 승인 없이 §4-5(장시간 녹음) 실행
