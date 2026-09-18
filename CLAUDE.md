@@ -22,7 +22,9 @@
 
 ```
 VoiceVault/
-├── .claude/{settings.json, agents/{leader,developer,analyst,reviewer,qa}.md}
+├── .claude/{settings.json, agents/{leader,developer,analyst,reviewer,qa,deployer}.md}
+├── deploy.yml               # 배포 매니페스트 (docs/dev-deploy-workflow.md §3)
+├── .devmirror               # 로컬 실행 미러 대상 (scripts/sync-local.sh 공용본)
 ├── agent-vault/{00-Context,10-Flow,20-Log,30-Knowledge}
 ├── (knowledge-vault는 소스 트리 밖) # → /home/brownjeon/NFS/.../project/files/voicevault/knowledge-vault/
 │                              #   원본 음성(files/voicevault/users/)과 같은 데이터 루트. 2026-08-27 이전
@@ -63,6 +65,7 @@ Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다.
 | analyst | **Fable** | WhisperX 파이프라인·템플릿·태그·Obsidian·SmartCollection·과금 모델 설계 |
 | reviewer | **Sonnet** | 아키텍처·보안(OAuth/scope/결제웹훅/ShareLink 엔트로피) 독립 감사 |
 | qa | **Haiku** | 인증게이트·전사·템플릿·지식API·공유 실행 검증 |
+| deployer | **Haiku** | `scripts/deploy.sh VoiceVault` 운영 배포(2개 pm2 앱)·결과 판정·롤백 |
 
 자세한 역할은 `.claude/agents/*.md` 참고.
 
@@ -135,8 +138,9 @@ cd whisper-service && pip install -r requirements.txt && uvicorn main:app --port
   - analyst    (Fable)  — WhisperX·템플릿·태그·Obsidian·SmartCollection·과금 모델 설계
   - reviewer   (Sonnet) — 아키텍처·보안 독립 감사
   - qa         (Haiku)  — 인증·전사·템플릿·지식API·공유 실행 검증
+  - deployer   (Haiku)  — 운영 배포(voicevault + voicevault-whisper)·결과 판정·롤백
 
-워크플로우: Leader → Analyst → Developer → Reviewer → QA → Leader
+워크플로우: Leader → Analyst → Developer → Reviewer → QA → Deployer → Leader
 작업 지시 방법:
   → leader에게 직접 요청하면 팀이 역할별로 분담해서 처리합니다.
   → 팀 정리 시: "팀 정리해줘" 또는 "Clean up the team"

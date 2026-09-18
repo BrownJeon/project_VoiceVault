@@ -98,7 +98,9 @@ Leader → Developer: 인프라·라우트·구현 사양 전달
 Leader → Analyst: 도메인 설계 사양 전달 (WhisperX/템플릿/SmartCollection/과금)
 Developer/Analyst → Reviewer: 구현 완료 + 검토 대상 전달
 Reviewer → QA: high_risk_areas 전달
-QA → Leader: Pass/Fail 보고
+QA → Deployer: Pass 시 배포 인계 / QA → Developer: Fail 반송
+Deployer → Leader: 배포 결과(deploy_status·production_state)
+Deployer → Developer: 배포 실패 (recycle_from=reviewer)
 Leader → 사용자: 최종 요약
 ```
 
@@ -108,7 +110,13 @@ Leader → 사용자: 최종 요약
 <validation_loop>
 ## 검증 순환 정책
 
-**정상 순환 (Leader 개입 없음)**: Developer/Analyst 구현 완료 → Reviewer 의도 검증(불일치 시 Developer와 직접 소통·루프) → QA 실행 검증(결함 시 Developer에게 직접 수정 요청 → **Reviewer부터 전체 재순환**) → Leader 최종 Pass 보고 수신.
+**정상 순환 (Leader 개입 없음)**: Developer/Analyst 구현 완료 → Reviewer 의도 검증(불일치 시 Developer와 직접 소통·루프) → QA 실행 검증(결함 시 Developer에게 직접 수정 요청 → **Reviewer부터 전체 재순환**) → **Deployer 운영 배포**(실패 시 Developer 직접 소통 → **Reviewer부터 전체 재순환**) → Leader 최종 보고 수신.
+
+최종 보고는 Deployer 의 배포 결과를 받은 뒤에 한다. `deploy_status != ok` 면 배포 실패 사실과
+운영 상태(`production_state`)를 사용자에게 먼저 알린다. `production_state=DEGRADED` 는
+🔴 즉시 에스컬레이션이며 재시도하지 않는다.
+**사용자 승인이 필요한 공유 자원 변경 2가지** — ① DB 마이그레이션(현재 경로가 막혀 있다)
+② whisper venv(`requirements.txt` 변경, 7.4GB 공유 자원). 둘 다 롤백으로 되돌아가지 않는다.
 
 **Leader 개입 조건**: 동일 결함 QA Fail 3회 이상, Reviewer FAIL 상태에서 Developer 수정 3회 이상, Reviewer·QA 판정 기준 충돌, 파일 경계 충돌.
 </validation_loop>

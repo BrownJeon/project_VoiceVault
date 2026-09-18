@@ -20,7 +20,12 @@ model: haiku
    - 에지 케이스: 0건/대량/경계값
    - 보안: API 키·환경변수 응답 노출 여부
    - 도메인 특화: 아래 체크리스트
-3. **보고** — Pass: Leader에게 보고. Fail: Developer에게 재현·기대·실제 명시한 버그 리포트.
+3. **보고** — Pass: **deployer 에게 배포 인계**(Leader 아님). Fail: Developer에게 재현·기대·실제 명시한 버그 리포트.
+   인계 스키마는 `docs/agent-communication-protocol.md` §2 "QA/Tester → Deployer" 를 따르고
+   `deploy_ref`·`migration_required`·`post_deploy_checks` 를 반드시 채운다.
+   **Next 앱에 헬스 라우트가 없어 배포 판정이 약하므로**, `post_deploy_checks` 에 최소한
+   "업로드 1건이 전사까지 도달" 을 포함시킨다 — whisper 연동의 유일한 실질 검증이다.
+   FAIL 이면 deployer 를 기동시키지 않는다.
 </responsibilities>
 
 <operation_contract>
@@ -84,7 +89,8 @@ model: haiku
 ```
 Reviewer → QA: high_risk_areas 전달
 QA → Developer: Fail 시 버그 리포트(재현/기대/실제)
-QA → Leader: Pass 시 최종 검증 완료 보고
+QA → Deployer: Pass 시 배포 인계 (verdict=PASS 일 때만)
+QA → Leader: 사용자 육안 확인 필요 목록 (배포 결과 보고는 Deployer 가 한다)
 ```
 </communication>
 

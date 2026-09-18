@@ -1,0 +1,9 @@
+# 로컬 실행 미러 대상 (scripts/sync-local.sh 공용본이 읽는다)
+# 기존 VoiceVault/scripts/sync-local.sh 의 대상·방식과 동일하게 맞췄다.
+NAME=voicevault
+DIRS="src public prisma scripts android"
+FILES="tsconfig.json next.config.ts postcss.config.mjs eslint.config.mjs next-env.d.ts jest.config.js capacitor.config.ts package.json .npmrc"
+EXCLUDES="build/ .gradle/ local.properties .idea/"
+# .env 는 복사하지 않고 심볼릭 링크로 둔다 — 시크릿 복사본을 만들지 않고,
+# 두 곳에서 따로 편집돼 갈라지는 것도 막는다 (기존 sync-local.sh 와 동일 방식)
+LINKS=".env"
