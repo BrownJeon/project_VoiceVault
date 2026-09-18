@@ -84,7 +84,10 @@ function cmpStr(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
-function formatTimestamp(startSec: number): string {
+/** `[HH:MM:SS]` 본문용 타임스탬프. task-038에서 교정 묶음 렌더(`proofreadBatches.ts`)가
+ *  같은 표기를 쓰기 위해 export로 바꿨다 — 포맷 함수를 하나 더 만들면 60분 초과 녹음에서
+ *  `[72:10]`이냐 `[1:12:10]`이냐를 두 곳에서 각각 정하게 된다. */
+export function formatTimestamp(startSec: number): string {
   const total = Math.max(0, Math.floor(startSec))
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)

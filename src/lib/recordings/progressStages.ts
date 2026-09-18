@@ -82,6 +82,20 @@ export const ANALYSIS_SLOW_NOTICE_MS = LLM_MAX_TIMEOUT_MS + 30_000
  *  유도한다 — 2 × 1,140초 + 60초 = 2,340초(39분). */
 export const ANALYSIS_STALL_MS = 2 * LLM_BACKGROUND_MAX_TIMEOUT_MS + 60_000
 
+/**
+ * ── 교정(Proofread) 정체 임계 (task-038) ───────────────────────────────────────
+ *
+ * `ANALYSIS_STALL_MS`와 **같은 유도식**을 쓴다 — 숫자를 발명하지 않는다(task-035의 교훈:
+ * 예산과 고아 임계는 함께 움직여야 하고, 한쪽만 올리면 살아 있는 작업을 죽인다).
+ *
+ * **묶음 수에 비례해 커지지 않는 이유**: 이 임계는 `job.createdAt`이 아니라 **`job.updatedAt`**
+ * 에서 잰다. 러너가 묶음 하나를 끝낼 때마다 `doneBatches`/`failedBatches`를 증가시키고 그
+ * 쓰기가 `@updatedAt`을 갱신하므로, **진행률 카운터가 곧 하트비트**다. 즉 "한 묶음이 끝나고
+ * 다음 묶음이 39분 안에 끝나지 못했다"가 정체 판정 기준이고, 묶음이 8개든 40개든 임계는 같다.
+ * 묶음당 예산 상한이 `LLM_BACKGROUND_MAX_TIMEOUT_MS`(재시도 포함 ×2)이므로 근거도 동일하다.
+ */
+export const PROOFREAD_STALL_MS = 2 * LLM_BACKGROUND_MAX_TIMEOUT_MS + 60_000
+
 export type TranscriptStage = 'prep' | 'transcribe' | 'diarize' | 'save'
 
 /** 단계 라벨(사양 §2-1 확정 문구). */
@@ -224,6 +238,15 @@ export interface PollingDecisionInput {
   transcriptElapsedMs: number | null
   /** RUNNING인 `Analysis` 각각의 경과. 경과 불명인 행은 호출부가 0으로 넣는다(=활성 취급). */
   runningAnalysisElapsedMs: number[]
+  /**
+   * RUNNING인 `ProofreadJob` 각각의 **하트비트 경과**(= `now − job.updatedAt`, task-038).
+   *
+   * **옵셔널이다** — 기존 호출부·기존 테스트가 이 필드 없이도 그대로 통과해야 한다(본문에서
+   * `?? []`로 받는다). 경과 불명인 행은 다른 두 입력과 같은 기조로 호출부가 0(=활성)을 넣는다.
+   *
+   * `createdAt`이 아니라 `updatedAt` 기준인 이유는 `PROOFREAD_STALL_MS` 주석 참고.
+   */
+  runningProofreadHeartbeatMs?: number[]
 }
 
 /**
@@ -245,6 +268,7 @@ export function shouldContinuePolling({
   durationSec,
   transcriptElapsedMs,
   runningAnalysisElapsedMs,
+  runningProofreadHeartbeatMs,
 }: PollingDecisionInput): boolean {
   const transcriptInProgress = status === 'UPLOADED' || status === 'TRANSCRIBING'
   const transcriptActive =
@@ -255,5 +279,9 @@ export function shouldContinuePolling({
     runningAnalysisElapsedMs.some((ms) => ms <= ANALYSIS_STALL_MS) ||
     (status === 'ANALYZING' && runningAnalysisElapsedMs.length === 0)
 
-  return transcriptActive || analysisActive
+  // 교정은 `Recording.status`를 건드리지 않으므로(시작 라우트 주석) 상태 기반 보조 조건이
+  // 없다 — RUNNING job의 하트비트만이 근거다.
+  const proofreadActive = (runningProofreadHeartbeatMs ?? []).some((ms) => ms <= PROOFREAD_STALL_MS)
+
+  return transcriptActive || analysisActive || proofreadActive
 }

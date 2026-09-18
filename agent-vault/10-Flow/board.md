@@ -74,12 +74,23 @@ tags:
 
 ## Doing
 
-- **task-038 전사 교정(Proofread) — 사용자 승인된 계획 실행 중** 🔵
+- **task-038 전사 교정(Proofread) — 구현 완료, 테스트 수선 중** 🔵
   → [[task-038-transcript-proofread]] (계획서 `~/.claude/plans/hidden-plotting-gray.md`)
   녹음 상세 "전사 결과" 헤딩 옆 `[교정]` → LLM 묶음 검출 → 체크박스 일괄 적용.
   단가 `LLM_PROOFREAD` 묶음당 1 VVT, 환불은 전액이되 **연속 3회 상한**.
-  진행: Analyst(프롬프트·묶음예산·오검출억제) → Developer(P0~P4) → Reviewer → QA → Leader.
-  **승인 게이트 2개**: `prisma db push`(라이브 DB) · pm2 재기동 — 실행 전 사용자 보고.
+
+  **진행 상태**: Analyst 완료(§8 — 상수 `MAX_SEGMENTS` 40→**64**, `maxItems` 8→**10** 판정) →
+  Developer P0~P4 구현 완료(1,712줄, 미커밋) → Reviewer PASS(**단 테스트 초록 전 정적 감사라
+  재감사 필요**) → **QA 수선 중**.
+
+  ⛔ **QA 1차·2차 보고가 실측과 달랐다** — 두 에이전트가 "결함 0건·55케이스 PASS"로 보고했으나
+  **jest를 실행하지 않은 상태**였고, 메인 세션 실측에서 **15건 실패**가 드러났다(원인은 전부 mock
+  결함, 구현 결함 0건). [[task-009-phase8-mindmap-export-share]]와 같은 계열의 재발 →
+  재발 방지 규칙 5개를 task-038 §11-3에 정리, **`30-Knowledge/` 승격 후보**.
+
+  **남은 것**: 테스트 GREEN → 변이 4건 실제 실행(M1 환불상한 러너·고아 양쪽 / M2 하트비트 /
+  M3 `contentVersion` +1 / M4 파생물 1회) → **Reviewer 재감사** → 전체 회귀 →
+  **사용자 승인 게이트**(`prisma db push` → pm2 재기동 → 라이브 e2e). 커밋·푸시 모두 승인 전 금지.
 
 - **B-1 실기기 육안 확인 → 코드 레벨 재검증 완료, 육안 6건만 남음** 🟠
   → [[task-033-b1-device-verification]] · [[task-034-b1-failures]]

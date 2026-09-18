@@ -37,6 +37,7 @@ import ContextForm from '@/components/recording/ContextForm'
 import AnalysisResultPanel, { type AnalysisResultItem } from '@/components/recording/AnalysisResultPanel'
 import TagPanel from '@/components/recording/TagPanel'
 import NotebookPanel from '@/components/recording/NotebookPanel'
+import ProofreadPanel, { type ProofreadJobData } from '@/components/recording/ProofreadPanel'
 import BackLink from '@/components/nav/BackLink'
 import { TOUCH_TARGET } from '@/components/nav/touchTarget'
 import {
@@ -84,6 +85,8 @@ interface RecordingDetailData {
   } | null
   analyses: AnalysisResultItem[]
   mindMaps: { id: string; analysisId: string | null; dataJson: unknown }[]
+  /** task-038 — 가장 최근 교정 job 1건(상세 GET이 `take: 1`로 싣는다). */
+  proofreadJobs?: ProofreadJobData[]
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -111,6 +114,13 @@ export default function RecordingDetail({ id }: { id: string }) {
    *  눌린 티가 없으면 "안 눌렸나?"로 읽힌다 — 이 프로젝트가 삭제·저장 버튼에서 쓰는
    *  disabled + `…중` 라벨 패턴을 그대로 적용한다. */
   const [refreshing, setRefreshing] = useState(false)
+  /** 교정 검사 시작 요청이 왕복 중. 헤딩 행의 [교정]과 패널의 [다시 검사]가 **같은 상태·같은
+   *  핸들러**를 쓴다 — 두 벌이면 한쪽만 눌림 표시가 된다. */
+  const [proofreadStarting, setProofreadStarting] = useState(false)
+  const [proofreadStartError, setProofreadStartError] = useState<string | null>(null)
+  /** `TranscriptEditor`의 편집창이 열려 있는가 — 열려 있으면 교정 일괄 적용을 막는다
+   *  (근거는 `TranscriptEditor.onEditingChange` 주석). */
+  const [segmentEditing, setSegmentEditing] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -153,6 +163,11 @@ export default function RecordingDetail({ id }: { id: string }) {
           runningAnalysisElapsedMs: (recording.analyses ?? [])
             .filter((a) => a.status === 'RUNNING')
             .map((a) => elapsedSince(a.createdAt, nowMs) ?? 0),
+          // 교정은 **하트비트**(`updatedAt`) 기준이다 — 묶음마다 갱신되므로 묶음이 많아도
+          // 임계가 커지지 않는다(`progressStages.PROOFREAD_STALL_MS`).
+          runningProofreadHeartbeatMs: (recording.proofreadJobs ?? [])
+            .filter((j) => j.status === 'RUNNING')
+            .map((j) => elapsedSince(j.updatedAt, nowMs) ?? 0),
         })
         if (stillInProgress && !cancelled) {
           timer = setTimeout(tick, POLL_MS)
@@ -183,6 +198,8 @@ export default function RecordingDetail({ id }: { id: string }) {
   const serverNowMs = nowTick + serverSkewMs
   const transcriptElapsedMs = data ? resolveTranscriptElapsedMs(data, serverNowMs) : null
   const runningAnalyses = (data?.analyses ?? []).filter((a) => a.status === 'RUNNING')
+  const proofreadJob = data?.proofreadJobs?.[0] ?? null
+  const runningProofreadJobs = (data?.proofreadJobs ?? []).filter((j) => j.status === 'RUNNING')
   const transcriptInProgress = data?.status === 'UPLOADED' || data?.status === 'TRANSCRIBING'
   const pollingActive = data
     ? shouldContinuePolling({
@@ -190,12 +207,19 @@ export default function RecordingDetail({ id }: { id: string }) {
         durationSec: data.durationSec,
         transcriptElapsedMs,
         runningAnalysisElapsedMs: runningAnalyses.map((a) => elapsedSince(a.createdAt, serverNowMs) ?? 0),
+        // 폴링 effect 쪽과 **반드시 같이** 넘긴다 — 한쪽만 고치면 서버 폴링은 도는데
+        // `pollingStopped` 배너가 뜨는 어긋남이 생긴다.
+        runningProofreadHeartbeatMs: runningProofreadJobs.map((j) => elapsedSince(j.updatedAt, serverNowMs) ?? 0),
       })
     : false
   // "아직 안 끝난 일이 있는데 자동 확인은 멈춘" 상태 — 여기서만 [다시 확인]을 띄운다.
   // 전사·분석 어느 쪽이 정체든 사용자가 할 수 있는 일(수동 재조회)은 같으므로 한 곳에서 낸다.
   const pollingStopped =
-    !pollingActive && (transcriptInProgress || runningAnalyses.length > 0 || data?.status === 'ANALYZING')
+    !pollingActive &&
+    (transcriptInProgress ||
+      runningAnalyses.length > 0 ||
+      runningProofreadJobs.length > 0 ||
+      data?.status === 'ANALYZING')
 
   // 경과 문자열은 폴링이 아니라 이 1초 타이머로 갱신된다(§2-3). 폴링이 멈추면 함께 멈춘다 —
   // 갱신할 대상이 없는데 탭이 영원히 1초마다 리렌더하면 그 자체가 배터리 낭비다.
@@ -204,6 +228,26 @@ export default function RecordingDetail({ id }: { id: string }) {
     const timer = setInterval(() => setNowTick(Date.now()), ELAPSED_TICK_MS)
     return () => clearInterval(timer)
   }, [pollingActive])
+
+  async function startProofread() {
+    setProofreadStarting(true)
+    setProofreadStartError(null)
+    try {
+      const res = await fetch(`/api/recordings/${id}/proofread`, { method: 'POST' })
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; message?: string }
+      if (!res.ok || !json.ok) {
+        // 402(잔액 부족)는 `message`, 그 밖은 `error`에 사유가 담긴다.
+        setProofreadStartError(json.error || json.message || '교정 검사를 시작하지 못했습니다')
+        return
+      }
+      // 202 — 결과가 아니라 예약이다. 재조회로 RUNNING job을 화면에 올리고 폴링이 이어받는다.
+      setReloadKey((k) => k + 1)
+    } catch {
+      setProofreadStartError('교정 검사 요청 중 오류가 발생했습니다')
+    } finally {
+      setProofreadStarting(false)
+    }
+  }
 
   // 삭제 실패는 `error`(조회 실패)와 분리해 둔다 — `error`가 세팅되면 아래에서 화면 전체가
   // 에러 문구로 대체되는데, 삭제만 실패한 상황에서 상세 내용까지 사라지면 안 된다.
@@ -369,7 +413,33 @@ export default function RecordingDetail({ id }: { id: string }) {
           />
 
           <section className="rounded-lg border border-border bg-surface p-5">
-            <h2 className="mb-3 text-sm font-semibold text-fg">전사 결과</h2>
+            {/* task-038 — 헤딩 행에 [교정] 버튼을 둔다. 이 조각 전체가
+                `isTranscribed && data.transcript` 하나의 조건 아래 있으므로 조건부 훅이 생기지 않는다. */}
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-fg">전사 결과</h2>
+              <button
+                type="button"
+                disabled={proofreadStarting || proofreadJob?.status === 'RUNNING'}
+                onClick={() => void startProofread()}
+                className={`${TOUCH_TARGET} shrink-0 rounded-md border border-border px-3 text-xs font-medium text-fg-muted disabled:opacity-50`}
+              >
+                {proofreadStarting || proofreadJob?.status === 'RUNNING' ? '검사 중…' : '교정'}
+              </button>
+            </div>
+            {proofreadStartError && (
+              <p className="mb-2 text-xs text-red-600 dark:text-red-400">{proofreadStartError}</p>
+            )}
+            <ProofreadPanel
+              recordingId={data.id}
+              job={proofreadJob}
+              segments={data.transcript.segments}
+              transcriptContentVersion={data.transcript.contentVersion}
+              serverNowMs={serverNowMs}
+              starting={proofreadStarting}
+              onStart={() => void startProofread()}
+              disabledReason={segmentEditing ? '세그먼트 편집을 끝낸 뒤 적용할 수 있습니다' : null}
+              onChanged={() => setReloadKey((k) => k + 1)}
+            />
             {/* task-015 IMP-002 — 읽기 전용 뷰어 대신 인라인 편집 변형을 쓴다(공유·export 등
                 읽기 전용 경로는 계속 `TranscriptViewer`를 쓴다). 저장 성공 시 상세를 재조회해
                 분석 stale 배지를 갱신한다. */}
@@ -379,6 +449,7 @@ export default function RecordingDetail({ id }: { id: string }) {
               speakers={data.speakers}
               analyzing={data.status === 'ANALYZING'}
               onSaved={() => setReloadKey((k) => k + 1)}
+              onEditingChange={setSegmentEditing}
             />
           </section>
 

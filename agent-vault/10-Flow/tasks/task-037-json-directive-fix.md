@@ -983,6 +983,38 @@ Developer가 Reviewer CONDITIONAL PASS의 M1(게이팅을 `sm:`→`[@media(hover
 회귀를 잡는다(단, 값 자체의 회귀는 별도 계약 테스트가 담당 — 위 (b) 참고). Critical/High 결함
 없음. 부수 변경(스크립트 승격·measure:sync)도 이상 없음. **Leader에게 Pass 보고.**
 
+### 배포 검증 — native-select (2026-09-18)
+
+`7deaae5` 커밋 후 배포하고, **배포된 CSS에서 임의 변형이 실제로 생성됐는지**까지 확인했다.
+Developer가 "만에 하나 생성되지 않아도 `text-base`가 남아 안전하다"고 설계해 뒀지만,
+그 경우 데스크톱 밀도 유지라는 절반은 조용히 죽는 셈이라 눈으로 확인할 값어치가 있었다.
+
+- `npm run build` **exit 0** → `pm2 restart voicevault` → `status=online`, `/login` **200**
+- 빌드 산출 CSS(`.next/static/chunks/*.css`)에서 확인:
+
+```css
+@media (hover:hover){
+  .\[\@media\(hover\:hover\)\]\:text-sm{font-size:var(--text-sm);…}
+  .\[\@media\(hover\:hover\)\]\:text-xs{font-size:var(--text-xs);…}
+}
+```
+
+→ **Tailwind v4가 임의 변형을 정상 생성했다.** 터치 기기는 16px, 마우스 있는 환경만 원래 밀도로
+되돌아간다. 의도대로 동작한다.
+
+> 확인 과정에서 한 번 헛짚었다 — `grep "media(hover"`가 0건이라 "컴파일 안 됨"으로 읽었는데,
+> CSS가 `media\(hover\:hover\)`로 이스케이프하기 때문이었다. **빌드 산출물을 grep으로 검증할
+> 때는 이스케이프를 감안할 것.**
+
+#### 커밋에 딸려 들어간 것 2건 (정리함 / 남김)
+
+- **정리함**: `git add -A`가 Synology NAS 메타데이터(`@eaDir/*@SynoEAStream`) 22건을 담았다.
+  인덱스에서 제거하고 **`.gitignore`에 `@eaDir/` 등록** 후 amend. NFS 마운트라 어느 디렉토리에서든
+  생기므로 앞으로 재발하지 않는다.
+- **남김**: `agent-vault/10-Flow/tasks/task-038-transcript-proofread.md`가 함께 커밋됐다.
+  **이 라운드가 만든 문서가 아니다**(다른 세션 작업물이 작업트리에 있던 것). vault 문서라
+  기능 영향은 없으나, 내가 검토하지 않은 내용이 내 커밋에 들어갔다는 점을 기록해 둔다.
+
 ## 최종 요약
 
 ### 1번 — mindmap·share 502 소멸 (완결)

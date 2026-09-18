@@ -15,7 +15,14 @@ import { prisma } from '@/lib/db'
 import { appendLedgerEntry, getTokenBalance, refundTokens, withTokenLedgerLock } from './tokenLedger'
 import { PLAN_QUOTAS, periodStart, resolveEffectiveState } from './subscription'
 
-export type MeterAction = 'STT' | 'LLM_ANALYZE' | 'LLM_MINDMAP' | 'LLM_RECOMMEND' | 'LLM_SHARE_FORMAT' | 'ASK'
+export type MeterAction =
+  | 'STT'
+  | 'LLM_ANALYZE'
+  | 'LLM_MINDMAP'
+  | 'LLM_RECOMMEND'
+  | 'LLM_SHARE_FORMAT'
+  | 'LLM_PROOFREAD'
+  | 'ASK'
 
 type UsageEventType = 'STT' | 'LLM' | 'ASK'
 
@@ -36,6 +43,11 @@ export const COST_TABLE: Record<MeterAction, (quantity: number) => number> = {
   LLM_MINDMAP: (quantity) => 2 * quantity,
   LLM_RECOMMEND: (quantity) => 1 * quantity,
   LLM_SHARE_FORMAT: (quantity) => 1 * quantity,
+  // 교정(task-038)은 **`quantity`가 묶음 수**다 — 이 표의 주석이 예고한 "한 호출에서 여러
+  // 건을 한꺼번에 청구할 일"의 첫 사례다. 사용자 확정 단가가 "묶음당 1 VVT"이고, STT와 같은
+  // `max(1, ceil())` 형태를 쓰는 이유는 묶음 수가 0이 되는 경로(세그먼트 0건)가 라우트에서
+  // 이미 400으로 막히지만 값 하나로 "0 VVT 청구"가 생기지 않게 못 박아 두기 위해서다.
+  LLM_PROOFREAD: (batches) => Math.max(1, Math.ceil(batches)),
   ASK: (quantity) => 1 * quantity,
 }
 
@@ -188,6 +200,8 @@ const REFUND_REASON_PREFIX = {
   ORPHAN_STT: 'REFUND_ORPHAN_STT',
   /** 사후 정리가 고아 Ask 답변을 마감하며 환불할 때(task-032). */
   ORPHAN_ASK: 'REFUND_ORPHAN_ASK',
+  /** 사후 정리가 고아 교정 job을 마감하며 환불할 때(task-038). 상관키는 `ProofreadJob.id`. */
+  ORPHAN_PROOFREAD: 'REFUND_ORPHAN_PROOFREAD',
 } as const
 
 export type RefundReasonKind = keyof typeof REFUND_REASON_PREFIX
@@ -208,12 +222,18 @@ export function refundReasonFor(kind: RefundReasonKind, correlationId: string): 
  * 근거가 "ask 라우트는 요청 안에서 동기 완결되어 고아가 생길 수 없다"였는데, Ask 답변이
  * 백그라운드로 옮겨가면서 그 전제 자체가 무효가 됐다 — 지금은 세 경로 모두 상관키를 쓴다.
  */
-export function orphanRefundReasonsFor(scope: 'ANALYSIS' | 'STT' | 'ASK', correlationId: string): string[] {
+export function orphanRefundReasonsFor(
+  scope: 'ANALYSIS' | 'STT' | 'ASK' | 'PROOFREAD',
+  correlationId: string,
+): string[] {
   if (scope === 'ANALYSIS') {
     return [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_ANALYSIS', correlationId)]
   }
   if (scope === 'ASK') {
     return [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_ASK', correlationId)]
+  }
+  if (scope === 'PROOFREAD') {
+    return [refundReasonFor('LLM_FAILED', correlationId), refundReasonFor('ORPHAN_PROOFREAD', correlationId)]
   }
   return [refundReasonFor('STT_FAILED', correlationId), refundReasonFor('ORPHAN_STT', correlationId)]
 }

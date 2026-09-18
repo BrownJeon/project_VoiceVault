@@ -96,6 +96,9 @@ model Recording {
   mindMaps   MindMap[]
   tags       RecordingTag[]
   shareLinks ShareLink[]
+  /// 역참조만 추가한다(task-038) — Prisma 역참조는 컬럼을 만들지 않으므로(FK는 자식 테이블인
+  /// ProofreadJob 쪽에 생긴다) 이 테이블은 물리적으로 변하지 않는다. 백필 불필요.
+  proofreadJobs ProofreadJob[]
 
   @@index([userId, status])
   @@index([notebookId])
@@ -165,8 +168,66 @@ model TranscriptSegment {
 
   transcript Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
   speaker    Speaker?   @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+  /// 역참조만 추가(task-038) — 위 Recording.proofreadJobs와 같은 이유로 컬럼이 생기지 않는다.
+  proofreadSuggestions ProofreadSuggestion[]
 
   @@index([transcriptId, seq])
+}
+
+// ─── 전사 교정(Proofread) ───────────────────────────────────────────────────
+
+/// LLM 오인식 검출 실행 1건(task-038). 신규 테이블 2개만 추가하고 기존 테이블 컬럼은
+/// 하나도 바꾸지 않는다 — `db push`가 무중단이고 롤백이 테이블 drop뿐이다.
+///
+/// `dismissedAt`은 일부러 두지 않는다 — v1 UI에 "무시" 조작이 없고 재검사는 새 job을
+/// 만든다. 쓰이지 않는 컬럼을 미리 만들지 않는 프로젝트 관례.
+model ProofreadJob {
+  id                String   @id @default(cuid())
+  recordingId       String
+  /// RUNNING | DONE | FAILED
+  status            String
+  /// 세그먼트를 읽은 시점의 `Transcript.contentVersion`(`Analysis.transcriptVersion`과 같은
+  /// 논리) — 결과를 띄운 뒤 전사가 수정되면 항목이 stale로 판정된다.
+  transcriptVersion Int
+  totalBatches      Int
+  doneBatches       Int      @default(0)
+  failedBatches     Int      @default(0)
+  /// 환불 상한(연속 3회) 판정 근거. 러너·고아 정리 양쪽이 같은 헬퍼로 이 컬럼을 센다.
+  refundedAt        DateTime?
+  errorMessage      String?  @db.Text
+  createdAt         DateTime @default(now())
+  /// 묶음 완료마다 갱신되므로 곧 **하트비트**다 — `PROOFREAD_STALL_MS` 고아 판정이
+  /// `createdAt`이 아니라 이 값에서 재기 때문에 임계가 묶음 수에 비례해 커지지 않는다.
+  updatedAt         DateTime @updatedAt
+
+  recording   Recording             @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  suggestions ProofreadSuggestion[]
+
+  @@index([recordingId, createdAt])
+}
+
+/// 검출된 교정 후보 1건. 위치는 `(segmentId, charOffset, original)` 3종으로 고정하고,
+/// 적용 시점에 `resolveSpan`으로 **재검증**한다(그 사이 세그먼트가 수정될 수 있다).
+model ProofreadSuggestion {
+  id         String   @id @default(cuid())
+  jobId      String
+  segmentId  String
+  /// 세그먼트 안의 정확한 원문 조각(줄 전체가 아니라 잘못된 단어 최소 범위).
+  original   String   @db.Text
+  suggested  String   @db.Text
+  /// LLM이 준 값이 아니라 **서버가 `original`로 계산**한 값이다.
+  charOffset Int
+  reason     String   @db.Text
+  /// HIGH | MEDIUM | LOW
+  confidence String
+  appliedAt  DateTime?
+  createdAt  DateTime @default(now())
+
+  job     ProofreadJob      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  segment TranscriptSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([segmentId])
 }
 
 // ─── 템플릿·분석 ────────────────────────────────────────────────────────────

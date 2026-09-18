@@ -19,6 +19,9 @@ import { useState } from 'react'
 import type { TranscriptViewerSegment, TranscriptViewerSpeaker } from './TranscriptViewer'
 import { SEGMENT_ROW, SEGMENT_META } from './segmentLayout'
 import { TOUCH_TARGET, TOUCH_TARGET_ICON, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT_COMPACT } from '@/components/nav/touchTarget'
+// 상한은 라우트와 **같은 모듈**에서 온다(task-038 P0) — 값이 두 벌이면 클라이언트 검증과
+// 서버 검증이 조용히 어긋난다.
+import { MAX_SEGMENT_TEXT_CHARS } from '@/lib/recordings/segmentEditRules'
 
 export interface EditableTranscriptSegment extends TranscriptViewerSegment {
   /** 사람이 정정한 시각(ISO 문자열). null/undefined면 STT 원문 그대로. */
@@ -40,10 +43,17 @@ interface TranscriptEditorProps {
   analyzing?: boolean
   /** 저장 성공 시 호출 — 상위가 상세를 재조회해 분석 stale 배지를 갱신하는 용도. */
   onSaved?: (result: TranscriptEditorSaveResult) => void
+  /**
+   * 편집창이 열려 있는지 상위에 알린다(task-038 P4). 상위는 이 값으로 교정 일괄 적용을 막는다.
+   *
+   * **이 차단이 필요한 이유**: 사용자가 세그먼트 X의 편집창을 열어둔 채 일괄 적용이 X를 바꾸면,
+   * 이후 [저장] 버튼이 **열어둘 때의 낡은 `draftText`로 PATCH를 보내 방금 적용한 교정을 조용히
+   * 되돌린다.** 서버 입장에서는 정상 요청이라 어디에도 걸리지 않는다.
+   */
+  onEditingChange?: (editing: boolean) => void
 }
 
 const FALLBACK_COLOR = '#a3a3a3'
-const MAX_SEGMENT_TEXT_CHARS = 5_000
 
 function formatTime(sec: number): string {
   const total = Math.max(0, Math.floor(sec))
@@ -59,6 +69,7 @@ export default function TranscriptEditor({
   editable = true,
   analyzing = false,
   onSaved,
+  onEditingChange,
 }: TranscriptEditorProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draftText, setDraftText] = useState('')
@@ -71,6 +82,7 @@ export default function TranscriptEditor({
 
   function startEdit(seg: EditableTranscriptSegment) {
     setEditingId(seg.id)
+    onEditingChange?.(true)
     setDraftText(seg.text)
     setDraftSpeakerId(seg.speakerId ?? '')
     setError(null)
@@ -79,6 +91,7 @@ export default function TranscriptEditor({
 
   function cancelEdit() {
     setEditingId(null)
+    onEditingChange?.(false)
     setError(null)
   }
 
@@ -120,6 +133,7 @@ export default function TranscriptEditor({
           : '저장됨',
       )
       setEditingId(null)
+      onEditingChange?.(false)
       onSaved?.({ contentVersion: data.contentVersion ?? 0, staleAnalysisCount: staleCount })
     } catch {
       setError('저장 중 오류가 발생했습니다')

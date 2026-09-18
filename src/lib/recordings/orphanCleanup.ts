@@ -27,7 +27,7 @@
  * `whisper/client`(node:http)·`whisper/pipeline`(node:child_process)을 전이 의존한다.
  * 판정 상수를 `progressStages.ts`(순수 모듈, 화면이 import)와 **분리해 둔 이유가 이것**이다.
  */
-import { ANALYSIS_STALL_MS, TRANSCRIBE_CHUNK_SEC } from './progressStages'
+import { ANALYSIS_STALL_MS, PROOFREAD_STALL_MS, TRANSCRIBE_CHUNK_SEC } from './progressStages'
 import { CHUNK_TIMEOUT_MS, resolveDiarizeTimeoutMs } from '@/lib/whisper/client'
 import { FFMPEG_NORMALIZE_TIMEOUT_MS, FFMPEG_SPLIT_TIMEOUT_MS, MAX_RECORDING_MIN } from '@/lib/whisper/pipeline'
 import { COST_TABLE, orphanRefundReasonsFor, refundReasonFor } from '@/lib/billing/usageMeter'
@@ -35,6 +35,13 @@ import { appendLedgerEntry, withTokenLedgerLock } from '@/lib/billing/tokenLedge
 // 환불 판정 2종은 task-032에서 `billing/orphanRefund.ts`로 옮겼다 — Ask 경로가 같은 3중
 // 방어를 쓰게 되면서 두 벌이 되면 안 되는 코드가 됐다(그쪽 헤더 참고). 동작은 그대로다.
 import { alreadyRefunded, resolveRefundPlan, type RefundPlan } from '@/lib/billing/orphanRefund'
+// 환불 3회 상한 판정은 **러너와 이 경로가 같은 헬퍼를 공유해야** 한다(task-038) — 두 벌이
+// 되면 고아 경로로만 상한이 새어나가 "실패시키고 환불받기"가 무한히 가능해진다.
+import {
+  judgeAndRefundProofread,
+  proofreadRefundSuffix,
+  PROOFREAD_REFUND_CAPPED_NOTICE,
+} from '@/lib/billing/proofreadRefund'
 
 /**
  * 결정적 상한에 얹는 여유분. 몫은 **명시 상한이 없는 잔여 작업**이다(사양 §4-2): 단건 DB
@@ -160,6 +167,82 @@ export async function finalizeOrphanAnalysis({
   })
 }
 
+/** §5-2와 같은 규칙 — "N분"을 하드코딩하지 않고 임계에서 파생시킨다. */
+const PROOFREAD_STALL_MIN = Math.round(PROOFREAD_STALL_MS / 60_000)
+
+/** 고아 교정 job의 마감 문구(환불 여부와 무관한 기본 문장). */
+export const ORPHAN_PROOFREAD_ERROR_MESSAGE =
+  `교정 검사가 최대 실행 상한(${PROOFREAD_STALL_MIN}분)이 지나도 진행되지 않아 실패로 정리했습니다. ` +
+  `서버가 재시작되면 진행 중이던 검사는 복구되지 않습니다. 다시 검사할 수 있습니다.`
+
+export interface FinalizeOrphanProofreadJobInput {
+  jobId: string
+  recordingId: string
+  userId: string
+  /** 환불액 재구성용(`COST_TABLE.LLM_PROOFREAD(totalBatches)`) — 차감 시점의 `charge`는
+   *  메모리와 함께 사라졌으므로 묶음 수에서 결정적으로 되돌린다. */
+  totalBatches: number
+  /** 로그용 — 하트비트(`updatedAt`) 대비 실제 경과(ms). */
+  elapsedMs?: number
+}
+
+/**
+ * 하트비트가 멈춘 `RUNNING` 교정 job 하나를 `FAILED`로 마감하고, 필요하면 선차감분을 환불한다.
+ *
+ * `finalizeOrphanAnalysis`와 **같은 멱등 3겹**이고 전부 `withTokenLedgerLock`이 여는 하나의
+ * 트랜잭션 안이다: ① CAS(`updateMany where status:'RUNNING'`) ② 상관키 조회(러너가 이미
+ * 환불했는지 — `judgeAndRefundProofread` 내부의 `alreadyRefunded`) ③ 원자성.
+ *
+ * **환불 3회 상한도 여기서 적용된다** — 러너와 같은 `judgeAndRefundProofread`를 거치므로
+ * 카운트·환불·`refundedAt`이 이 트랜잭션 안에서 함께 일어나고, 판정 규칙이 두 벌이 되지 않는다.
+ *
+ * 락 순서는 `finalizeOrphanAnalysis`와 동일하다(User FOR UPDATE → ProofreadJob →
+ * TokenLedgerEntry). `Recording`은 건드리지 않는다 — 교정은 녹음 상태의 한 단계가 아니다.
+ */
+export async function finalizeOrphanProofreadJob({
+  jobId,
+  recordingId,
+  userId,
+  totalBatches,
+  elapsedMs,
+}: FinalizeOrphanProofreadJobInput): Promise<FinalizeOutcome> {
+  return withTokenLedgerLock(userId, async (tx) => {
+    const won = await tx.proofreadJob.updateMany({
+      where: { id: jobId, status: 'RUNNING' },
+      data: { status: 'FAILED', errorMessage: ORPHAN_PROOFREAD_ERROR_MESSAGE },
+    })
+    if (won.count === 0) return 'already-finalized'
+
+    const outcome = await judgeAndRefundProofread(tx, {
+      userId,
+      recordingId,
+      jobId,
+      totalBatches,
+      reasonKind: 'ORPHAN_PROOFREAD',
+    })
+    const suffix =
+      outcome.kind === 'refunded'
+        ? proofreadRefundSuffix(outcome.cost)
+        : outcome.kind === 'capped'
+          ? PROOFREAD_REFUND_CAPPED_NOTICE
+          : null
+    if (suffix) {
+      // 환불(또는 미환불) 사실을 사용자가 읽는 유일한 채널이 `errorMessage`다.
+      await tx.proofreadJob.update({
+        where: { id: jobId },
+        data: { errorMessage: `${ORPHAN_PROOFREAD_ERROR_MESSAGE} ${suffix}` },
+      })
+    }
+
+    console.info(
+      `[orphanCleanup] 고아 교정 마감 job=${jobId} recording=${recordingId} ` +
+        `totalBatches=${totalBatches} elapsedMs=${elapsedMs ?? 'unknown'} threshold=${PROOFREAD_STALL_MS}ms ` +
+        `refund=${outcome.kind}`,
+    )
+    return 'finalized'
+  })
+}
+
 export interface FinalizeOrphanTranscriptionInput {
   recordingId: string
   userId: string
@@ -256,6 +339,9 @@ export interface RecordingOrphanSnapshot {
   /** `Transcript.createdAt` — 1순위 시효 앵커. UPLOADED 고아엔 Transcript 자체가 없다. */
   transcriptCreatedAt: SnapshotInstant
   analyses: { id: string; status: string; createdAt: SnapshotInstant }[]
+  /** 교정 job(task-038). **옵셔널**이라 기존 호출부·테스트가 그대로 통과한다. 시효 앵커가
+   *  `createdAt`이 아니라 `updatedAt`인 것이 분석과 다른 점이다(하트비트 — `PROOFREAD_STALL_MS`). */
+  proofreadJobs?: { id: string; status: string; totalBatches: number; updatedAt: SnapshotInstant }[]
 }
 
 /**
@@ -285,6 +371,28 @@ export async function sweepRecordingOrphans(snapshot: RecordingOrphanSnapshot): 
       changed = true
     } catch (e) {
       console.error(`[orphanCleanup] 고아 분석 마감 실패 analysis=${analysis.id}(다음 폴링이 재시도)`, e)
+    }
+  }
+
+  for (const job of snapshot.proofreadJobs ?? []) {
+    if (job.status !== 'RUNNING') continue
+    // **하트비트** 기준이다 — 러너가 묶음마다 카운터를 올리므로 `updatedAt`이 곧 마지막 진척
+    // 시각이다. `createdAt`으로 재면 묶음이 많은 job이 정상 진행 중에도 임계를 넘는다.
+    const beatAt = toEpochMs(job.updatedAt)
+    // 경과 불명은 분석과 같은 기조로 **활성으로 본다**(판정 못 하는 상태를 정체로 단정하면
+    // 멀쩡히 도는 검사를 마감·환불한다).
+    if (beatAt == null || now - beatAt <= PROOFREAD_STALL_MS) continue
+    try {
+      await finalizeOrphanProofreadJob({
+        jobId: job.id,
+        recordingId: snapshot.id,
+        userId: snapshot.userId,
+        totalBatches: job.totalBatches,
+        elapsedMs: now - beatAt,
+      })
+      changed = true
+    } catch (e) {
+      console.error(`[orphanCleanup] 고아 교정 마감 실패 job=${job.id}(다음 폴링이 재시도)`, e)
     }
   }
 

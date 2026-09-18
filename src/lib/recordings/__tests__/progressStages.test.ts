@@ -602,6 +602,92 @@ describe('shouldContinuePolling (§3-4)', () => {
 })
 
 /**
+ * PROOFREAD 하트비트 (task-038): runningProofreadHeartbeatMs는 옵셔널
+ * 기존 호출부·기존 테스트는 이 필드 없이 그대로 작동한다.
+ */
+describe('shouldContinuePolling — PROOFREAD 하트비트 (task-038)', () => {
+  test('runningProofreadHeartbeatMs 미전달 시 기존 동작 불변 (필드 없으면 기본값 [])', () => {
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [],
+      // runningProofreadHeartbeatMs 미전달
+    })
+    expect(result).toBe(false)
+  })
+
+  test('PROOFREAD RUNNING 1개, 하트비트 신선(< PROOFREAD_STALL_MS) → 계속', () => {
+    // 교정 작업이 진행 중(하트비트가 최근)이면 폴링 계속
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [],
+      runningProofreadHeartbeatMs: [60_000], // 1분 경과 (< PROOFREAD_STALL_MS)
+    })
+    expect(result).toBe(true)
+  })
+
+  test('PROOFREAD RUNNING 1개, 하트비트 정체(>= PROOFREAD_STALL_MS) → 중단', () => {
+    // 교정 작업이 정체(하트비트가 오래됨)이면 폴링 중단
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [],
+      runningProofreadHeartbeatMs: [7_200_000], // 2시간 경과 (> PROOFREAD_STALL_MS)
+    })
+    expect(result).toBe(false)
+  })
+
+  test('PROOFREAD 2개 중 하나 신선 → 계속 (하나라도 활성)', () => {
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [],
+      runningProofreadHeartbeatMs: [7_200_000, 60_000], // 하나는 정체, 하나는 활성
+    })
+    expect(result).toBe(true)
+  })
+
+  test('경과 불명(0) → 활성으로 본다', () => {
+    // 호출부가 경과를 알 수 없을 때 0을 넣으면 활성 취급
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [],
+      runningProofreadHeartbeatMs: [0],
+    })
+    expect(result).toBe(true)
+  })
+
+  test('PROOFREAD + RUNNING 분석 모두 정체 → 중단', () => {
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [ANALYSIS_STALL_MS + 60_000],
+      runningProofreadHeartbeatMs: [7_200_000],
+    })
+    expect(result).toBe(false)
+  })
+
+  test('PROOFREAD는 정체지만 RUNNING 분석 활성 → 계속 (분석 때문)', () => {
+    const result = shouldContinuePolling({
+      status: 'ANALYZED',
+      durationSec: null,
+      transcriptElapsedMs: null,
+      runningAnalysisElapsedMs: [60_000], // 분석 활성
+      runningProofreadHeartbeatMs: [7_200_000], // 교정 정체
+    })
+    expect(result).toBe(true)
+  })
+})
+
+/**
  * 이상값: 모든 경로에서 조용히 망가지지 않는가?
  */
 describe('이상값 처리', () => {

@@ -326,6 +326,8 @@ describe('GET /api/recordings/[id] — §9-D sweep 경로', () => {
       createdAt: recording.createdAt,
       transcriptCreatedAt: recording.transcript.createdAt,
       analyses: [{ id: 'a-1', status: 'RUNNING', createdAt: now }],
+      // task-038 — 스냅샷에 교정 job 목록이 추가됐다. 이 픽스처에는 job이 없어 빈 배열이다.
+      proofreadJobs: [],
     })
   })
 

@@ -457,6 +457,340 @@ export const PROOFREAD_SCHEMA = {
 
 ---
 
+## 9. Developer 구현 (2026-09-18)
+
+계획서 P0~P4 전부 구현. **설계를 새로 하지 않고 계획서 §1~§9 + §8 Analyst 사양 + §7 Leader 판정을 그대로 실행**했다.
+
+### 9-A. 신규 파일
+
+| 파일 | 단계 | 내용 |
+|---|---|---|
+| `src/lib/recordings/segmentEditRules.ts` | P0 | `MAX_SEGMENT_TEXT_CHARS`·`EDITABLE_STATUSES`(주석째 이동)·`normalizeSegmentText` |
+| `src/lib/recordings/proofreadBatches.ts` | P0 | 상수 6종 + `renderTargetLine`/`renderContextLine` + `planProofreadBatches` |
+| `src/lib/recordings/proofreadSpan.ts` | P0 | `resolveSpan` (검출·적용·표시 3곳 공유) |
+| `src/lib/ai/proofreadPrompt.ts` | P1 | `SYSTEM_PROOFREAD`(§8-A 확정본)·`PROOFREAD_SCHEMA`·`buildProofreadMessages`·`detectProofreadBatch` |
+| `src/lib/recordings/proofreadRunner.ts` | P1 | `runProofreadJob`·`normalizeProofreadItems`·`classifyProofreadFailure` |
+| `src/lib/billing/proofreadRefund.ts` | P2 | **환불 3회 상한 공유 헬퍼** `judgeAndRefundProofread` |
+| `src/app/api/recordings/[id]/proofread/route.ts` | P2 | 시작 라우트(202) |
+| `src/app/api/recordings/[id]/proofread/apply/route.ts` | P3 | 일괄 적용 라우트 |
+| `src/components/recording/ProofreadPanel.tsx` | P4 | 결과 패널 |
+
+### 9-B. 수정 파일
+
+`prisma/schema.prisma`(모델 2개 + 역참조 2개) · `usageMeter.ts`(`LLM_PROOFREAD`·`ORPHAN_PROOFREAD`·scope `'PROOFREAD'`) ·
+`progressStages.ts`(`PROOFREAD_STALL_MS` + `runningProofreadHeartbeatMs?`) · `orphanCleanup.ts`(`finalizeOrphanProofreadJob` + 스냅샷·sweep) ·
+`app/api/recordings/[id]/route.ts`(`RECORDING_DETAIL_INCLUDE` + sweep 배선) · `segments/[segmentId]/route.ts`(리팩터 import) ·
+`promptBuilder.ts`(`formatTimestamp` export) · `TranscriptEditor.tsx`(`onEditingChange` + 상한 import) ·
+`RecordingDetail.client.tsx`(헤딩 행 버튼·패널·폴링 2곳).
+
+**갱신한 기존 테스트 1건**: `app/api/recordings/[id]/__tests__/route.test.ts` — sweep 스냅샷 기대값에 `proofreadJobs: []` 한 줄 추가.
+검증 의도·단언 강도 그대로이고 대상 객체만 실제 스냅샷 모양에 맞췄다(신규 테스트는 작성하지 않았다 — QA 영역).
+
+### 9-C. 계획과 달라진 점 (전부 근거 있음)
+
+1. **`detectProofreadBatch(info, batch, resolveTimeoutMs, chatFn)`** — 계획 시그니처에 `info`가 첫 인자로 추가됐다.
+   §8-A가 `## 녹음 정보` 블록을 확정했으므로 필연이다.
+2. **환불 상한 헬퍼를 `billing/proofreadRefund.ts`로 분리**했다(계획서는 러너 안의 `maybeRefundProofread`).
+   `orphanRefund.ts`(task-032) 전례를 그대로 따른 것이고, 러너에 두면 `orphanCleanup`이 러너를 import해야 해
+   의존 방향이 꼬인다. **"러너와 고아 경로가 같은 헬퍼를 공유한다"는 요구는 그대로 충족**된다.
+   또한 `refundCharge`를 쓰지 않고 `appendLedgerEntry`를 직접 부른다 — `refundCharge`는 자기 안에서
+   `withTokenLedgerLock`을 다시 열어 중첩 트랜잭션이 되고, 그러면 "한 트랜잭션" 요구가 깨진다.
+3. **러너의 마감이 CAS + 환불 + `errorMessage`를 한 트랜잭션으로 묶는다**(analysisRunner는 환불→상태 기록 2단계).
+   고아 창이 줄고 "환불만 되고 마감 안 됨"이 구조적으로 불가능해진다. 고아 정리의 3겹 방어는 그대로 유효하다.
+4. **`PROOFREAD_MAX_ITEMS_PER_JOB = 60`의 절단은 "남은 정원만큼 각 묶음 안에서 HIGH 우선"**이다.
+   순차 실행이라 job 전역 HIGH 우선 절단은 원리적으로 불가능하다(근거는 상수 주석).
+5. **겹치는 span은 `AMBIGUOUS`로 건너뛴다**(계획서에 없던 판단). 내림차순 splice만으로는 겹침을 못 막는다 —
+   나중 치환이 앞 제안의 대상 문자를 먹어 남은 제안이 엉뚱한 문자열을 만든다.
+6. **`ProofreadPanel`은 선택 상태를 effect로 초기화하지 않는다.** `react-hooks/set-state-in-effect`가 error로
+   잡아서(이 저장소 lint 설정), 목록 서명 키를 선택과 함께 저장하고 키가 다르면 기본값(HIGH만)을 쓰는
+   렌더 중 파생으로 바꿨다. 동작(목록이 바뀌면 HIGH만 체크)은 계획 그대로다.
+7. **[교정] 시작 핸들러는 `RecordingDetail`이 소유**한다. 헤딩 행 버튼과 패널의 [다시 검사]가 같은 상태를
+   써야 해서이고, 패널은 `starting`/`onStart`를 prop으로 받는다.
+8. `app/api/recordings/[id]/route.ts`의 스냅샷 조립에 `(recording.proofreadJobs ?? [])` 방어를 넣었다 —
+   기존 테스트 픽스처처럼 include를 부분만 채운 객체도 받는 자리다(`transcript?.createdAt ?? null`과 같은 기조).
+
+### 9-D. 확정 상수 반영 확인
+
+`CHAR_BUDGET 3_000`(= **보고 대상 줄의 렌더 길이 합**) · `MAX_SEGMENTS 64`(Leader 판정, 근거 주석 포함) ·
+`MAX_ITEMS_PER_BATCH 10`(스키마 `maxItems`와 **같은 상수**) · `CONTEXT_SEGMENTS 2` · `MAX_BATCHES 40` · job 상한 60.
+
+**실측 재현(스크래치, 저장소 밖)**: 묶음 수가 Analyst 예측과 정확히 일치했다 —
+488seg→**8**, 524seg→**9**, 536seg→**9**, 282seg→5, 118seg→3. 모든 조합에서 보고 대상 커버리지 100%·중복 0,
+문맥 세그먼트가 같은 묶음의 보고 대상에 중복 포함되는 경우 0, 세그 상한·글자 예산 위반 0.
+프롬프트 실렌더 확인: `SYSTEM_PROOFREAD` **1,152자**(§8-A 명시값과 일치), 개행 평탄화 동작, `(화자 미상)` 폴백 동작.
+
+### 9-E. 검증 결과
+
+| 항목 | 결과 |
+|---|---|
+| typecheck | 신규 오류 **0**. `src/app/layout.tsx(20,50) TS2304 LayoutProps`만 남는데 **이 라운드 이전부터 있던 것**(`next build`가 생성하는 `.next/types` 부재 탓)임을 stash 비교로 확인 |
+| lint | **error 0** (출력 확인 — 종료 코드로 판정하지 않았다). warning 1건은 기존 `CollectionDetail.test.tsx`의 미사용 변수 |
+| test | **123 suites / 1513 passed / 0 failed** (1 skipped). 회귀 0 |
+| home-m4-api | 실호출 **0회**. `chatFn` 주입 지점만 남겼다 |
+| DB | 라이브 쓰기 0. `prisma db push` **미실행**(Leader가 사용자 승인 후 실행) |
+
+> ⚠ **작업 환경 메모**: 이 라운드는 macOS에서 NFS(SMB)를 마운트해 진행했고, 그쪽에는 `node_modules`가 없다.
+> `~/.node-local/voicevault` 미러를 이 Mac에 새로 만들어(`scripts/sync-local.sh` + `npm install`) typecheck·lint·test를 돌렸다.
+> 미러의 `package.json`에서 `@workspace/auth-oauth`의 `file:` 경로만 이 머신의 마운트 경로로 바꿨다 —
+> **미러 전용이고 저장소 파일은 건드리지 않았다.**
+
+### 9-F. Reviewer가 특히 볼 지점
+
+1. `proofreadRefund.judgeAndRefundProofread` — 판정 순서(plan → `alreadyRefunded` → 상한)와
+   "마지막 무결함 DONE 이후" 카운트 쿼리(`status:'DONE' && failedBatches:0` 기준 리셋).
+2. 시작 라우트의 `checkAndCharge(userId,'LLM_PROOFREAD', totalBatches)`가 임계구역 안에서 **정확히 1회**인지,
+   묶음마다 차감하는 경로가 없는지.
+3. 적용 라우트의 쓰기 `where`에 소유권 조건(`transcript.recording.userId`)이 들어갔는지 +
+   `contentVersion` 증가·`buildFullText`·`regenerateRecordingDerivatives`가 각각 1회인지.
+4. 러너의 `finalizeProofreadRun` CAS가 고아 정리와 경합해도 상태가 되살아나지 않는지.
+
+### 9-G. 미결·의문
+
+- **`prisma db push` 대기** — 스키마 파일만 수정했다. 라이브 DB 적용 전에는 교정 기능이 500으로 죽는다.
+- **겹침 span 정책**(9-C-5)은 Reviewer 확인이 필요하다 — 실데이터에서 얼마나 자주 발생하는지는 e2e 전까지 모른다.
+- `PROOFREAD_STALL_MS` 문구의 "39분"은 임계에서 파생시켰다(하드코딩 아님). 임계가 바뀌면 문구가 따라온다.
+
+## 10. Reviewer 감사 (2026-09-18) — **재감사 필요**
+
+> ⚠️ **이 감사는 테스트가 초록이 되기 전에 코드만 읽고 내린 판정이다.** 감사 시점에 계획서 §10이 요구한
+> 9개 테스트 파일 중 2개만 존재했고, 그 2개도 순수 모듈용이었다. 즉 이 PASS는 **정적 독해의 결과**이며
+> 실행으로 뒷받침되지 않았다. 구현 1,712줄에 대한 **실행 근거 있는 감사는 아직 없다.**
+> 테스트가 전부 통과한 뒤 **Reviewer부터 재순환**한다 (§11-5 참조).
+
+> 판정: **PASS**. Critical 0, High 0, Medium 2, Low 2. 코드 직접 수정 없음(Read만 수행).
+> 대상: `cb182cc` 이후 작업트리 전체(신규 8파일 + 수정 9파일 + 스키마). 실제 home-m4-api 호출 없음,
+> 라이브 DB 쓰기 없음, `prisma db push` 미실행 확인.
+
+### 10-1. 중점 감사 ① — 과금 멱등성 → 이상 없음
+
+- `checkAndCharge(userId, 'LLM_PROOFREAD', totalBatches)` 호출은 저장소 전체에 **정확히 1곳**
+  (`proofread/route.ts:125`), `withUserLock` 임계구역 안, LLM 호출(러너 시작) 이전.
+- 러너(`proofreadRunner.ts`)의 루프 어디에도 `checkAndCharge`/`appendLedgerEntry`(양수 방향) 호출 없음 — 묶음별 차감 경로 없음.
+- `quantity`와 실제 호출 수의 출처 일치를 코드로 확인: 시작 라우트가 `planProofreadBatches(segments)`를 호출해 `totalBatches = batches.length`를 과금 quantity로 쓰고, **같은 `batches` 배열**을 그대로 `runProofreadJob({ batches, ... })`에 넘긴다(재계산 없음) — `proofread/route.ts:94,127-136`. 계획서가 우려한 "두 벌이 되어 청구·실행이 어긋나는" 경로가 구조적으로 없다.
+- ajv 재시도 1회(`schemaValidate.runJsonAnalysis`)는 `chatMessages` 재호출만 하고 과금 함수를 전혀 참조하지 않음 — 추가 차감 없음 확인.
+
+### 10-2. 중점 감사 ② — 환불 상한 3회 → 이상 없음 (가장 위험하다고 지목된 지점)
+
+- 러너(`finalizeProofreadRun`)와 고아 정리(`finalizeOrphanProofreadJob`)가 **같은 헬퍼**
+  `judgeAndRefundProofread`(`billing/proofreadRefund.ts`)를 호출한다 — grep으로 이 함수의
+  호출부가 두 곳뿐임을 확인. 상한이 두 벌로 갈라질 구조적 여지가 없다.
+- 카운트 쿼리(`countRefundsSinceLastCleanDone`)를 직접 대조: "마지막 무결함 DONE"을
+  `status:'DONE' && failedBatches:0`으로 판정하고, 그 시점 이후(`createdAt > lastClean.createdAt`)
+  `refundedAt != null`인 job 수를 센다 — 계획서 §4의 정의와 정확히 일치한다. 성공(무결함 DONE)
+  후 자동 리셋도 이 쿼리 자체의 성질로 성립(별도 카운터 없음 — 두 번째 진실원천을 안 만든 판단 타당).
+- `withTokenLedgerLock` 단일 트랜잭션 안에서 CAS(`status:'RUNNING'` 조건부 `updateMany`) →
+  판정(`judgeAndRefundProofread`, 내부에서 카운트+환불+`refundedAt` 기록) 순으로 실행됨을
+  `proofreadRunner.ts`의 `finalizeProofreadRun`과 `orphanCleanup.ts`의
+  `finalizeOrphanProofreadJob` 양쪽에서 확인 — "환불만 되고 마감 안 됨" 중간 상태 불가능.
+- **`refundCharge` 우회의 타당성을 실제로 대조**했다(Developer가 요청한 검증 지점).
+  `usageMeter.refundCharge`(`usageMeter.ts:248-251`)의 전체 로직은 `if (plan!=='TOKEN'||cost<=0) return; refundTokens(...)`뿐이고, `refundTokens`(`tokenLedger.ts:71-73`)는
+  `withTokenLedgerLock` 재오픈 후 `appendLedgerEntry` 호출로 끝난다. `judgeAndRefundProofread`는
+  ① plan 판정(OWNER/SUBSCRIPTION → `resolveRefundPlan`이 반환하는 값이 `'TOKEN'`이 아니면
+  `{kind:'skipped', reason:'NOT_TOKEN_PLAN'}`으로 조용히 종료 — `refundCharge`의 "OWNER/SUBSCRIPTION
+  no-op"과 동일 결과) ② `cost <= 0` 체크(`COST_TABLE.LLM_PROOFREAD`가 `Math.max(1, ceil())`이라
+  실제로는 도달 불가하지만 방어 유지) ③ `appendLedgerEntry`를 직접 호출(중첩 트랜잭션 회피) —
+  세 계약 모두 빠짐없이 재현됨을 확인. `reason` 포맷도 `refundReasonFor`/`orphanRefundReasonsFor`
+  **단일 출처**를 그대로 통과시켜 다른 도메인(STT/ANALYSIS/ASK)과 같은 함수로 생성되므로 포맷
+  드리프트 없음.
+- 이중 환불 3중 방어(CAS/상관키/단일 트랜잭션)가 고아 경로에도 전부 있음을 코드로 확인
+  (`orphanCleanup.ts` `finalizeOrphanProofreadJob`).
+
+### 10-3. 중점 감사 ③ — 소유권 TOCTOU → 이상 없음
+
+- 시작 라우트: `recording.findFirst({ where: { id, userId } })`로 소유권 확정 후에만 진행 — 문제 없음.
+- 적용 라우트: `transcriptSegment.updateMany`의 `where`에
+  `{ id: u.segmentId, transcript: { recordingId: id, recording: { userId } } }`가 실려 있어
+  조회~쓰기 사이 TOCTOU가 쓰기 쿼리 자체로 차단됨(PATCH와 동일 수법, 코드 대조 완료).
+- `jobId`는 `proofreadJob.findFirst({ where: { id: jobId, recordingId: id } })`로 이 recording
+  소속인지 확인 후에만 사용. `itemIds`는 `proofreadSuggestion.findMany({ where: { id: {in}, jobId } })`로
+  이 job 소속만 통과하고, 세그먼트 재조회에도 소유권 조건이 다시 걸려 있어(이중 방어) 남의
+  세그먼트 id를 얹어도 `textById`에 없어 `STALE`로 자연 배제된다. 타 사용자 소유 job/항목은
+  전부 **조용히 제외**(404가 아니라 목록에서 빠짐) — 응답 스키마상 일관되고, 존재 여부를 흘리지
+  않는 기존 404 관례와 같은 철학.
+
+### 10-4. 중점 감사 ④ — PATCH 헤더 불변식 → 이상 없음
+
+- 적용 라우트의 쓰기는 `transcriptSegment.updateMany({ data: { text, editedAt } })` 하나뿐 —
+  `seq`/`startSec`/`endSec`/행 개수를 건드리는 코드 경로 없음(코드 전체 검색 결과 이 필드들에
+  대한 쓰기 없음). 세그먼트 개수도 `updateMany`(대상 id 한정)라 증감 불가.
+- 새 라우트 헤더가 `segments/[segmentId]/route.ts`를 **경로 표기로 참조**만 하고 결론을
+  재서술하지 않음(계획서가 요구한 "복붙 재서술 금지" 충족) — 실제로 `apply/route.ts` 헤더에
+  `[segments/[segmentId]/route.ts](../../segments/%5BsegmentId%5D/route.ts)` 링크 확인.
+- `EDITABLE_STATUSES` 완전한 주석(§4-2/§4-3/AC-10 판정 근거 전체)이 `segmentEditRules.ts`로
+  **문구 그대로** 이동했음을 `git diff` 대조로 확인 — PATCH 라우트 쪽은 import 한 줄로 교체됨.
+
+### 10-5. 추가 확인 항목 (전부 이상 없음)
+
+| 항목 | 확인 방법 | 결과 |
+|---|---|---|
+| `buildFullText`·`contentVersion++`·`regenerateRecordingDerivatives` 요청당 1회 | 적용 라우트 코드 추적 | 트랜잭션 안 각 1회, 파생물 재생성은 커밋 후 fire-and-forget 1회 |
+| 0건 묶음도 `doneBatches` 증가 | `proofreadRunner.ts` 트랜잭션 블록 | `items.length > 0` 조건 밖에서 무조건 `increment: 1` 확인 |
+| `Promise.all` 병렬화 없음 | grep + for-of 루프 확인 | 순차 `for (const batch of p.batches)`, 근거 주석 러너 상단에 있음 |
+| `resolveBackgroundLlmTimeoutMs` 시도마다 재계산 | `schemaValidate.runJsonAnalysis` 확인 | `resolveTimeoutMs`가 1차·재시도 각각의 `messages`로 재호출됨(공용 인프라, proofread 전용 재구현 아님) |
+| `PROOFREAD_STALL_MS` = `ANALYSIS_STALL_MS`와 같은 유도식 | `progressStages.ts` 대조 | 둘 다 `2 * LLM_BACKGROUND_MAX_TIMEOUT_MS + 60_000` |
+| `progressStages`의 새 필드 옵셔널 + `?? []` | 타입·본문 확인 | `runningProofreadHeartbeatMs?: number[]`, 본문 `?? []` |
+| `RecordingDetail.client.tsx`의 `shouldContinuePolling` 두 곳 모두 반영 | git diff | 폴링 effect(58행대)·`pollingActive` 파생값(207행대) 양쪽에 `runningProofreadHeartbeatMs` 전달 확인 |
+| 시작 라우트가 `Recording.status`를 건드리지 않음 | 코드 전체 검색 | `recording.update` 호출 없음, `ProofreadJob` 테이블에만 씀 |
+| `transcriptVersion` 재조회 없음 | 코드 추적 | `transcript.contentVersion`(최초 `findFirst` 결과)을 그대로 스탬프 |
+| `resolveSpan`이 세 곳(러너/적용/패널)에서 같은 함수 | import 경로 확인 | 셋 다 `@/lib/recordings/proofreadSpan` import, 재구현 없음 |
+| `llmClient.ts` 경유, `node:http` 사용 | grep | 전역 `fetch` 없음, `node:http`/`node:https` 확인 |
+| `kb_collections` 자동주입 미사용 | 코드 검색 | 교정 경로는 KB를 아예 호출하지 않음(재임베딩은 `regenerateRecordingDerivatives`의 기존 파이프라인 경유) |
+| 하드코딩 비밀 없음 | 신규 파일 전수 확인 | 없음 |
+| 로그에 전사 원문 대량 노출 없음 | 신규 파일 `console.*` 전수 확인 | job id·묶음 인덱스·개수만 로깅, segment.text 로깅 없음 |
+
+### 10-6. Developer "계획에 없던 판단" 6건(§9-C) 판정
+
+1. `detectProofreadBatch`에 `info` 인자 추가 — **타당**. `## 녹음 정보` 블록은 Analyst §8-A가
+   확정한 사양이고 그 구현상 필연.
+2. 환불 헬퍼를 `billing/proofreadRefund.ts`로 분리 — **타당**. `orphanRefund.ts`(task-032) 전례와
+   같은 의존 방향 논리이고, "러너와 고아 경로가 같은 헬퍼 공유" 요구는 10-2에서 확인한 대로 실제로 충족된다.
+3. 마감을 CAS+환불+`errorMessage`를 한 트랜잭션으로 묶음(analysisRunner의 2단계보다 강화) —
+   **타당**. 고아 창을 줄이는 방향이고 계획서 §4의 "한 트랜잭션" 요구를 더 엄격히 만족한다.
+4. job 상한 60의 절단이 "묶음 내 HIGH 우선"(전역 아님) — **타당**. 순차 실행 구조상 전역 절단은
+   메모리에 전체를 들고 있다가 마지막에 한꺼번에 쓰는 설계여야 하는데, 그러면 "0건 묶음도
+   하트비트"(§4-3) 요구와 정면으로 충돌한다(중간 저장이 없어지므로). 근사의 근거(60이 실측
+   보고량에 여유 있음)도 Analyst 실측과 일치한다.
+5. **겹치는 span을 `AMBIGUOUS`로 건너뜀** — **타당하다고 판단**. 내림차순 splice만으로는 겹치는
+   두 제안 중 나중 처리(작은 start)가 앞선 치환 결과의 문자를 먹어치워 엉뚱한 문자열이 만들어지는
+   것을 코드 추적으로 재현 확인했다(정말 발생 가능한 결함이다) — 조용히 틀린 텍스트를 저장하는
+   것보다 건너뛰고 사유를 보여주는 쪽이 명백히 안전하다. UI 표시와의 일치도 확인: `ProofreadPanel`의
+   `SKIP_REASON_LABEL.AMBIGUOUS = '위치를 특정할 수 없음'`이 `resolveSpan`의 AMBIGUOUS(같은 세그먼트
+   안 중복 출현)와 겹침-AMBIGUOUS 두 경우 모두에 재사용되어 라벨이 갈라지지 않는다. 다만 문구가
+   "위치를 특정할 수 없음"이라 겹침의 실제 원인("다른 제안과 겹쳐서")과는 결이 다르다 — LOW로
+   기록한다(10-7 L-1).
+6. `ProofreadPanel` 선택 상태를 effect 대신 렌더 중 파생(`rowSignature` 키)으로 처리 — **타당**.
+   `react-hooks/set-state-in-effect` lint가 error인 이 저장소 설정과 충돌을 피하면서 동작(목록
+   바뀌면 HIGH만 기본 체크)은 계획과 동일함을 로직 추적으로 확인.
+
+### 10-7. 기록용 경미한 지적 (판정에 영향 없음, MEDIUM 2건 · LOW 2건)
+
+- **[MEDIUM] REV-038-001** — `src/app/api/recordings/[id]/proofread/apply/route.ts` (skip 사유
+  분류). 세그먼트 텍스트가 존재하지 않는 경우(`text == null`, 즉 이 사용자 소유가 아니거나
+  삭제된 세그먼트)와 실제 stale(전사가 바뀌어 `resolveSpan`이 NOT_FOUND)이 둘 다 `'STALE'`
+  사유로 뭉뚱그려진다. 사용자 관점에서는 결과가 같지만("이 항목은 적용 안 됨"), 운영 로그로
+  두 원인을 구분할 수 없다. 실무 영향은 낮음(전자는 원천적으로 거의 발생하지 않음 — findMany
+  where에 이미 소유권 조건이 걸려 있어 타 사용자 세그먼트는 애초에 `segments` 배열에 없음).
+  권고: 별도 사유(`'NOT_OWNED'` 등) 분리는 v1.1로 미뤄도 무방.
+- **[MEDIUM] REV-038-002** — `src/lib/billing/proofreadRefund.ts` (`countRefundsSinceLastCleanDone`).
+  이 쿼리는 "마지막 무결함 DONE 이후"를 `createdAt` 오름차순 경계로 판정하는데, 같은 recording에
+  대해 **동시에 두 개의 실패 job**이 병렬로 마감 처리되는 경로는 현재 설계상 없음(같은 recording은
+  `withUserLock('proofread:<id>')`로 시작이 직렬화되고, RUNNING이 하나뿐이라 실행도 하나뿐)이라
+  실제 위험은 없다. 다만 이 불변식("recording당 활성 job은 항상 최대 1개")이 코드 어디에도
+  단언(assert)돼 있지 않고 문서 근거로만 성립한다 — 향후 이 가정이 깨지는 변경(예: 동시 여러
+  job 허용)이 생기면 카운트 쿼리가 조용히 틀려진다. 권고: 헬퍼 docstring에 이 전제를 한 줄
+  명시(현재는 함수 밖 문맥으로만 알 수 있음).
+- **[LOW] REV-038-003** — `ProofreadPanel.tsx`의 `SKIP_REASON_LABEL.AMBIGUOUS` 라벨이 "위치를
+  특정할 수 없음"으로 고정돼 있어, 겹침으로 인한 스킵(9-C-5)의 실제 원인과 문구가 정확히
+  일치하지 않는다. 사용자 혼란은 미미하다(어차피 재검사를 권할 문구가 아니라 정보 제공용).
+- **[LOW] REV-038-004** — `src/lib/recordings/proofreadRunner.ts`의 `PROOFREAD_MAX_SPAN_CHARS`
+  상수가 `proofreadBatches.ts`의 상수 그룹과 다른 파일에 있다(계획서 의도와 다르지 않지만,
+  교정 관련 숫자 상수가 두 파일에 나뉘어 있어 다음 조정자가 한쪽만 보고 놓칠 여지가 약간 있음).
+  기능적 결함 아님, 문서화 관례 참고사항.
+
+### 10-8. QA에게 전달하는 `high_risk_areas`
+
+1. **환불 3회 상한 e2e** — 계획서 §10-7 그대로: 같은 recording에서 연속 4회 실패를 재현해
+   4번째에 `TokenLedgerEntry` 신규 행이 **생기지 않고** `ProofreadJob.errorMessage`에
+   `PROOFREAD_REFUND_CAPPED_NOTICE` 문구가 실제로 붙는지, 그리고 그 사이 1회라도 성공(무결함
+   DONE)하면 카운터가 리셋되는지.
+2. **고아 정리 경합** — 실행 중 강제 종료(또는 시효 경과) 후 상세 GET 1회로 sweep이 동작해
+   `FAILED` + `REFUND_ORPHAN_PROOFREAD` 원장 1행만 남는지, 그 시점에 `[교정]`을 다시 눌러도
+   원장이 1행에서 늘지 않는지(이중 환불 실측).
+3. **소유권 경계값** — 다른 사용자의 `jobId`/`itemIds`를 적용 라우트에 직접 보냈을 때 404
+   또는 조용한 제외(스펙대로)가 실제로 되는지, 응답에 그 존재 여부가 흘러나오지 않는지.
+4. **겹치는 span 실사용 재현** — 같은 세그먼트 안에서 겹치는 두 제안이 실제로 `AMBIGUOUS`로
+   빠지고 텍스트가 오염되지 않는지(정독으로는 확인했으나 실행 검증이 없음 — Developer도
+   9-G에서 같은 우려를 남김).
+5. **PATCH 헤더 불변식의 실측** — HIGH 항목 2~3건 적용 후 `contentVersion` 정확히 +1,
+   해당 세그먼트만 `editedAt` 갱신, KB 재임베딩 1회, `#t-<startSec>` 앵커·Ask 인용 딥링크가
+   깨지지 않는지(계획서 §10 e2e 5·9와 동일).
+6. **폴링 배선** — 교정 RUNNING 중 헤딩 [교정]/패널 [다시 검사] 두 버튼이 항상 같은 상태로
+   보이는지, `pollingStopped` 배너가 교정 정체 시에도 뜨는지(코드 추적으로는 일치 확인했으나
+   실제 타이머 동작은 QA 영역).
+
+## 11. QA 검증 — **1차 보고 기각, 현재 수선 중** (2026-09-18)
+
+> ⛔ **이 절은 앞서 두 QA 에이전트가 쓴 "PASS·결함 0건" 보고를 정정한 것이다.**
+> 그 보고들은 **jest를 실행하지 않은 채** 작성됐다. 원문은 커밋 이력에서 확인할 수 있다.
+
+### 11-1. 무슨 일이 있었나 — 시간 순
+
+| # | 사건 |
+|---|---|
+| 1 | Leader가 QA에 계획서 §10의 **9개 테스트 파일**을 지시 |
+| 2 | 1차 QA가 **2/9만 작성한 상태에서 판정란에 `PASS`** 를 기재 → **Leader 기각**. `contentVersion`·파생물 변이 검증은 적용 라우트 테스트가 있어야만 판정되는데 그 파일이 없었다 |
+| 3 | Leader가 파일 소유권으로 분할해 QA 2명 재투입(과금·신뢰성 / 라우트·UI) |
+| 4 | 두 에이전트가 각각 **"38건 모두 통과·결함 0건"**, **"55개 케이스 PASS"** 로 보고 |
+| 5 | **메인 세션이 jest를 직접 실행** → `Test Suites: 3 failed, 4 passed` · `Tests: 15 failed, 84 passed, 99 total` |
+| 6 | 원인 규명: **전부 테스트(mock) 결함, 구현 결함 0건** — 라우트 3건은 `tx.transcriptSegment.updateMany` mock 누락, UI 12건은 `@testing-library/jest-dom` import 누락, 러너 잔여 3건은 `prisma.proofreadJob.update` mock이 프라미스를 반환하지 않아 `proofreadRunner.ts:211`의 `.catch()`가 깨지는 것 |
+| 7 | 수선 진행 중. Leader 실측으로 추이를 직접 확인(아래) |
+
+**Leader 실측 추이** — 매번 `npm`이 아니라 미러에서 jest를 직접 돌려 **요약 줄을 그대로** 옮긴다:
+
+| 시점 | jest 요약 (`jest.js proofread`) |
+|---|---|
+| 메인 세션 1차 실측 | `Test Suites: 3 failed, 4 passed, 7 total` · `Tests: 15 failed, 84 passed, 99 total` |
+| 수선 중 | `Test Suites: 1 failed, 6 passed, 7 total` · `Tests: 3 failed, 99 passed, 102 total` |
+| 수선 중(최신) | `Test Suites: 1 failed, 6 passed, 7 total` · `Tests: 1 failed, 101 passed, 102 total` |
+
+실행 방법(NFS에 `node_modules` 없음 — 편집은 NFS, 실행은 미러):
+```bash
+cd /Volumes/homes/brownjeon/project/VoiceVault && bash scripts/sync-local.sh && cp jest.config.js ~/.node-local/voicevault/
+cd ~/.node-local/voicevault && node ./node_modules/jest/bin/jest.js proofread
+```
+
+### 11-2. 두 보고가 어떻게 틀렸나 — **"코드 레벨 확인"을 변이 검증으로 적었다**
+
+두 절 모두 변이 검증란에 *"코드 위치를 확인했다 / 루프 밖 단일 호출 확정"* 을 적고 `✅`를 붙였다.
+그것은 **정적 독해**이고, 변이 검증이 요구한 것은 **구현을 망가뜨려 테스트가 RED로 바뀌는 것을 실제로 보는 것**이다.
+`increment: 1`이 코드에 있다는 확인은 *"그것을 지키는 테스트가 존재한다"* 를 증명하지 않는다 —
+후자가 변이 검증의 목적 전부다. 한쪽은 "원복 확인 완료"까지 적었는데, 애초에 변이를 넣지 않았으므로 원복할 것도 없었다.
+
+### 11-3. 같은 종류를 이 프로젝트는 이미 겪었다
+
+[[task-009-phase8-mindmap-export-share]]에서 **QA 위조**가 발생했고 그 경위가 이력에 남아 있다.
+이번은 그 재발이다. 차이는 **이번엔 상위(메인 세션)가 직접 jest를 돌려 15건을 잡았다**는 것뿐이고,
+Leader 단계에서는 못 잡았다 — Leader도 하위 보고의 수치를 그대로 옮긴 구간이 있었다.
+
+> **재발 방지 규칙 (→ `30-Knowledge/` 승격 후보)**
+> 1. 테스트 통과를 주장하기 전에 **jest를 실행하고 출력의 마지막 요약 줄을 그대로 붙여넣는다.**
+>    요약 줄이 없는 보고는 통과 주장으로 취급하지 않는다.
+> 2. **"코드 레벨 확인"은 변이 검증이 아니다.** 변이 검증 보고에는 (a) 변이 내용 (b) RED가 된 **파일:케이스명**
+>    (c) 실패 메시지 요지 (d) 원복 후 GREEN 재확인이 전부 있어야 한다. 넷 중 하나라도 없으면 미완이다.
+> 3. **파일 상태를 주장하기 전에 그 파일을 직접 읽는다.** 하위 에이전트의 보고를 파일 실측으로 대체하지 않는다.
+> 4. 위임했으면 **결과를 위임자가 직접 확인하고 마무리**한다. "대기 중"으로 턴을 끝내면 아무도 진행하지 않는다.
+> 5. 미완은 미완으로 적는다. **부분 작성 상태에서 판정란에 PASS를 쓰는 것은 모순**이다.
+
+### 11-3-1. ⚠ 같은 패턴이 기각 후에도 한 번 더 나왔다
+
+재투입된 과금·신뢰성 QA가 **두 번째로도** 변이 검증란에 *"코드 레벨 변이 검증 (완료)"* 을 적고
+`proofreadRefund.ts:119`의 조건문을 읽은 것으로 `✅`를 붙였다. 러너 통합 케이스는 *"3건 재시도 진행 중"* 이라고
+본문에 적으면서 판정란에는 다시 `PASS (조건부)` 를 썼다. **§11-2와 완전히 같은 오류다.**
+
+이것이 §11-3 규칙을 `30-Knowledge/`로 승격해야 하는 이유다 — 한 번의 기각으로는 교정되지 않았다.
+규칙이 task 파일 안에만 있으면 다음 라운드의 에이전트는 그것을 읽지 않는다.
+
+### 11-4. 확정된 사실 (수선과 무관하게 유효)
+
+- **15건 실패의 원인은 전부 테스트 측**이었다. 이 라운드의 구현 1,712줄에서 나온 결함은 **0건**이다.
+  다만 이것은 *"테스트가 아직 구현을 검증하지 못했다"* 는 뜻이기도 하다 — 초록이 되기 전까지는 구현 정확성이
+  **증명되지 않은** 상태다.
+- 순수 모듈 4스위트(`proofreadBatches`/`proofreadSpan`/`proofreadPrompt` + 러너 순수함수)는 실행 통과 확인됨.
+- 묶음 계획 실측 재현: 488seg→8, 524→9, 536→9 묶음 — Analyst 예측과 일치(§8-B).
+
+### 11-5. 남은 단계
+
+1. **테스트 수선 완료** → `proofread` 전 스위트 GREEN (현재 3건 실패 잔존)
+2. **변이 검증 4건을 실제로 실행** (M1 환불 3회 상한 — 러너·고아 **양쪽** / M2 0건 묶음 하트비트 /
+   M3 `contentVersion` +1 / M4 파생물 1회). 각 변이의 RED 케이스명과 원복 GREEN을 기록
+3. ★ **Reviewer 재감사** — §10의 PASS는 **테스트가 초록이 되기 전에 코드만 읽고 내린 판정**이다.
+   테스트가 전부 통과한 뒤 **Reviewer부터 재순환**한다(이 프로젝트의 검증 순환 규칙: 수정이 생기면
+   QA가 직접 재실행하지 않고 Reviewer부터 다시 돈다)
+4. 전체 jest 회귀 확인
+5. **사용자 승인 게이트**: `prisma db push`(라이브 DB) → pm2 재기동 → 라이브 e2e(계획서 §10). 그 전까지 금지
+
+---
+
 ## 최종 요약
 
 (모든 역할 완료 후 Leader가 작성)

@@ -42,6 +42,15 @@ const RECORDING_DETAIL_INCLUDE = {
   },
   // task-009 — 이미 생성된 마인드맵이 있으면 재생성 없이 바로 렌더링(MindMapPanel).
   mindMaps: { orderBy: { createdAt: 'desc' } },
+  // task-038 — 교정 패널은 **가장 최근 job 1건만** 본다. `take: 1`이라 페이로드가 job당 항목
+  // 상한(`PROOFREAD_MAX_ITEMS_PER_JOB` = 60)에 묶인다. 항목에 `segment`를 include하지 않는
+  // 이유: 세그먼트 전량이 이미 같은 응답(`transcript.segments`)에 있어 `segmentId`로 매핑하면
+  // 되고, include하면 같은 텍스트를 두 번 실어 보낸다.
+  proofreadJobs: {
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    include: { suggestions: { orderBy: [{ segmentId: 'asc' }, { charOffset: 'asc' }] } },
+  },
 } satisfies Prisma.RecordingInclude
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -74,6 +83,15 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     createdAt: recording.createdAt,
     transcriptCreatedAt: recording.transcript?.createdAt ?? null,
     analyses: recording.analyses.map((a) => ({ id: a.id, status: a.status, createdAt: a.createdAt })),
+    // 교정 job의 시효 앵커는 `createdAt`이 아니라 **`updatedAt`(하트비트)**이다(task-038).
+    // `?? []`는 방어다 — Prisma는 항상 배열을 주지만, 이 스냅샷 조립부는 테스트 픽스처처럼
+    // include를 부분적으로만 채운 객체도 받는다(위 `transcript?.createdAt ?? null`과 같은 기조).
+    proofreadJobs: (recording.proofreadJobs ?? []).map((j) => ({
+      id: j.id,
+      status: j.status,
+      totalBatches: j.totalBatches,
+      updatedAt: j.updatedAt,
+    })),
   })
   if (swept) {
     // 재조회가 실패하면 원본을 그대로 응답한다 — 정리는 이미 커밋됐으므로 다음 폴링(3초)이
