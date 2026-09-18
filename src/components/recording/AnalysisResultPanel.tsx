@@ -2,14 +2,13 @@
 
 /**
  * 템플릿 선택 → 분석 실행 → 결과 표시(task-003 developer 담당 "분석 결과 표시 UI").
- * 마운트 시 1회 `/recommend-template`을 호출해 top-2를 받아온다(batch 레인, analyst §4 —
- * 실패해도 이 컴포넌트는 추천 없이 그대로 동작한다).
  *
- * **task-021 R1-b — 추천 실패를 화면에 드러낸다.** 이전에는 추천 호출이 실패해도(라이브에서
- * 실제로 두 번 발생) 화면이 "추천이 없는 정상 상태"와 구분되지 않아 사용자가 실패 사실조차
- * 알 수 없었다. 폴백은 유지하되(분석 자체는 계속 가능해야 한다) 실패는 안내 + [다시 시도]로
- * 드러낸다. 진행 중 표시를 함께 넣는 이유는 상한이 3분대라 아무 표시가 없으면 "실패했는데
- * 조용한 것"과 "아직 오는 중"이 또다시 구분되지 않기 때문이다.
+ * **자동 템플릿 추천은 제거됐다(2026-09-18, 사용자 요청).** 마운트 시 `/recommend-template`을
+ * 불러 top-2를 ⭐로 표시하고 1순위를 기본 선택값으로 삼던 기능이다. 라이브에서 거의 항상
+ * "추천 템플릿을 불러오지 못했습니다"만 떴다 — task-034가 밝혔듯 이 경로는 실측 14건 중
+ * 13건이 실패했고, 모델을 바꾼 뒤에도 사용자에게는 실패 문구만 계속 보였다. 실패 안내를
+ * 정교하게 만드는 대신(task-021 R1-b가 그렇게 했다) 기능 자체를 걷어냈다. 이제 템플릿은
+ * 사용자가 직접 고르고, 셀렉트 기본값은 "선택하세요"다.
  *
  * **task-022 R2·R5 — 분석이 비동기가 되면서 이 컴포넌트가 결과·실패를 보는 유일한 창이 됐다.**
  * `POST .../analyze`는 이제 202만 주고 끝나므로(`analysisRunner.ts` 참고) 성공도 실패도 이
@@ -60,15 +59,6 @@ export interface AnalysisResultItem {
   template: { id: string; name: string; category: string }
 }
 
-interface Recommendation {
-  templateId: string
-  reason: string
-}
-
-/** `loading`은 초기값이자 재시도 중 상태. `timeout`/`error`는 라우트가 `failed`로 알려준
- *  폴백이거나 HTTP·네트워크 실패다 — 셋 다 화면에 드러나야 한다(R1-b). */
-type RecommendStatus = 'loading' | 'done' | 'timeout' | 'error'
-
 interface AnalysisResultPanelMindMap {
   id: string
   analysisId: string | null
@@ -105,9 +95,6 @@ export default function AnalysisResultPanel({
   onAnalysisChanged,
 }: AnalysisResultPanelProps) {
   const [templates, setTemplates] = useState<TemplateOption[] | null>(null)
-  const [recommendations, setRecommendations] = useState<Recommendation[]>([])
-  const [recommendStatus, setRecommendStatus] = useState<RecommendStatus>('loading')
-  const [recommendAttempt, setRecommendAttempt] = useState(0)
   const [selectedId, setSelectedId] = useState<string>('')
   /** 분석 **요청**(POST)이 왕복 중. 분석 자체가 도는 시간과 다르다 — 202는 즉시 온다. */
   const [submitting, setSubmitting] = useState(false)
@@ -135,7 +122,7 @@ export default function AnalysisResultPanel({
         if (cancelled || !res.ok || !data.ok || !data.templates) return
         setTemplates(data.templates)
       } catch {
-        // 조용히 무시 — 아래 recommend 호출과 별개로 목록만 못 뜨는 상태는 자체 에러 UI 불필요
+        // 조용히 무시 — 목록만 못 뜨는 상태는 자체 에러 UI가 필요하지 않다
       }
     }
 
@@ -145,48 +132,6 @@ export default function AnalysisResultPanel({
     }
   }, [recordingId])
 
-  // 추천은 별도 effect로 분리한다 — [다시 시도]가 템플릿 목록까지 다시 받게 하지 않기 위해서다
-  // (목록은 실패해도 자체 UI가 필요 없는 반면 추천은 재시도 대상이다).
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadRecommendations() {
-      try {
-        const res = await fetch(`/api/recordings/${recordingId}/recommend-template`, { method: 'POST' })
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean
-          recommendations?: Recommendation[]
-          failed?: boolean
-          reason?: string
-        }
-        if (cancelled) return
-        // 라우트는 폴백을 200 + `ok: true`로 돌려주므로(계약 유지) 실패 여부는 `failed`로만
-        // 알 수 있다. HTTP·`ok` 실패 경로도 이전에는 그냥 `return`이라 똑같이 조용했다.
-        if (!res.ok || !data.ok) {
-          setRecommendStatus('error')
-          return
-        }
-        if (data.failed) {
-          setRecommendStatus(data.reason === 'timeout' ? 'timeout' : 'error')
-          return
-        }
-        setRecommendations(data.recommendations ?? [])
-        setRecommendStatus('done')
-      } catch {
-        if (!cancelled) setRecommendStatus('error')
-      }
-    }
-
-    void loadRecommendations()
-    return () => {
-      cancelled = true
-    }
-  }, [recordingId, recommendAttempt])
-
-  // 사용자가 아직 직접 고르지 않았으면 추천 1순위를 기본값으로 "파생"한다 — effect로
-  // setState를 동기 호출하면 cascading render 경고가 발생하므로(react-hooks/set-state-in-effect),
-  // 렌더 중 계산으로 대체한다(React 공식 권장 패턴: derive, don't sync).
-  const effectiveSelectedId = selectedId || recommendations[0]?.templateId || ''
 
   // 서버에서 내려온 `RUNNING` 행이 진행 중 표시의 유일한 근거다 — 이 컴포넌트의 로컬 상태로
   // 흉내 내면 새로고침·다른 탭에서 시작한 분석이 보이지 않는다(비동기 전환의 핵심 이점 상실).
@@ -204,7 +149,7 @@ export default function AnalysisResultPanel({
    *  생략하면 상단 셀렉트의 선택값을 쓴다. 어느 경로든 같은 analyze API를 타므로 과금
    *  확인 UX(402 응답)와 실행 계약이 하나로 유지된다. */
   async function runAnalysis(templateId?: string) {
-    const targetTemplateId = templateId || effectiveSelectedId
+    const targetTemplateId = templateId || selectedId
     if (!targetTemplateId) {
       setError('템플릿을 선택하세요')
       return
@@ -242,12 +187,6 @@ export default function AnalysisResultPanel({
     }
   }
 
-  function retryRecommendations() {
-    setRecommendStatus('loading')
-    setRecommendAttempt((k) => k + 1)
-  }
-
-  const recommendedIds = new Set(recommendations.map((r) => r.templateId))
 
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
@@ -269,53 +208,18 @@ export default function AnalysisResultPanel({
           <span className="font-medium text-fg-muted">템플릿 선택</span>
           <select
             className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
-            value={effectiveSelectedId}
+            value={selectedId}
             onChange={(e) => setSelectedId(e.target.value)}
           >
             <option value="">선택하세요</option>
             {(templates ?? []).map((t) => (
               <option key={t.id} value={t.id}>
-                {recommendedIds.has(t.id) ? '⭐ ' : ''}
                 {t.name}
                 {t.isSystem ? '' : ' (내 템플릿)'}
               </option>
             ))}
           </select>
         </label>
-
-        {recommendStatus === 'loading' && (
-          <p className="text-xs text-fg-subtle">추천 템플릿을 불러오는 중…</p>
-        )}
-
-        {(recommendStatus === 'timeout' || recommendStatus === 'error') && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-amber-50 dark:bg-amber-950 px-3 py-2">
-            <p className="text-xs text-amber-800 dark:text-amber-200">
-              {recommendStatus === 'timeout'
-                ? '템플릿 추천이 응답 시간 안에 도착하지 않았습니다. 템플릿은 직접 고를 수 있습니다.'
-                : '템플릿 추천을 불러오지 못했습니다. 템플릿은 직접 고를 수 있습니다.'}
-            </p>
-            <button
-              type="button"
-              onClick={retryRecommendations}
-              className={`${TOUCH_TARGET} shrink-0 rounded-md border border-amber-300 dark:border-amber-700 bg-surface px-3 text-xs font-medium text-amber-800 dark:text-amber-200`}
-            >
-              다시 시도
-            </button>
-          </div>
-        )}
-
-        {recommendations.length > 0 && (
-          <ul className="flex flex-col gap-1 text-xs text-fg-subtle">
-            {recommendations.map((r) => {
-              const t = (templates ?? []).find((x) => x.id === r.templateId)
-              return (
-                <li key={r.templateId}>
-                  ⭐ 추천: {t?.name ?? r.templateId} — {r.reason}
-                </li>
-              )
-            })}
-          </ul>
-        )}
 
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
@@ -396,11 +300,11 @@ export default function AnalysisResultPanel({
 
         <button
           type="button"
-          disabled={submitting || !effectiveSelectedId || runningTemplateIds.has(effectiveSelectedId)}
+          disabled={submitting || !selectedId || runningTemplateIds.has(selectedId)}
           onClick={() => void runAnalysis()}
           className={`${TOUCH_TARGET} self-start rounded-md bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-50`}
         >
-          {runningTemplateIds.has(effectiveSelectedId) ? '분석 중…' : submitting ? '요청 중…' : '분석 실행'}
+          {runningTemplateIds.has(selectedId) ? '분석 중…' : submitting ? '요청 중…' : '분석 실행'}
         </button>
       </div>
 

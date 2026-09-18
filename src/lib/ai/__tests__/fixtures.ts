@@ -161,33 +161,3 @@ export const C_PLACEHOLDER_EXPECTED = new Set(['/summary: 자리표시자 <...>�
 
 // ── Fixture R — 자동 추천(Fixture B 입력 재사용) ────────────────────────────────
 
-export const RECOMMEND_CANDIDATE_IDS = SYSTEM_TEMPLATES.map((t) => t.id)
-
-export const R_VALID = JSON.stringify({
-  recommendations: [
-    { templateId: 'tpl-lecture', reason: '단일 화자가 개념 정의와 예시 중심으로 설명을 이어가는 전형적인 강의 형식이다.' },
-    { templateId: 'tpl-personal', reason: '혼자 말하는 녹음이라는 점에서 차선으로 개인메모 정리도 가능하나 확신은 낮다.' },
-  ],
-})
-
-export const R_DUPLICATE = JSON.stringify({
-  recommendations: [
-    { templateId: 'tpl-lecture', reason: 'A' },
-    { templateId: 'tpl-lecture', reason: 'B' },
-  ],
-})
-
-export const R_DUPLICATE_EXPECTED = new Set([
-  '/recommendations: templateId 두 항목이 동일함 — 서로 다른 템플릿 2개를 골라야 함',
-])
-
-export const R_BADID = JSON.stringify({
-  recommendations: [
-    { templateId: 'tpl-unknown', reason: 'A' },
-    { templateId: 'tpl-personal', reason: 'B' },
-  ],
-})
-
-export const R_BADID_EXPECTED = new Set([
-  '/recommendations/0/templateId: 허용값 [tpl-meeting|tpl-lecture|tpl-interview|tpl-call|tpl-personal|tpl-brainstorm] 중 하나여야 함(현재 "tpl-unknown")',
-])

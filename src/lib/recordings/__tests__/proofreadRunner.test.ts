@@ -52,8 +52,8 @@ import { normalizeProofreadItems, classifyProofreadFailure, runProofreadJob } fr
 const mockBatch: ProofreadBatch = {
   index: 0,
   targets: [
-    { id: 'seg-1', text: '싱글셋을 많이 들어가요' },
-    { id: 'seg-2', text: '한대방이 도목 터뜨려도' },
+    { id: 'seg-1', seq: 0, startSec: 0, text: '싱글셋을 많이 들어가요', speaker: null },
+    { id: 'seg-2', seq: 1, startSec: 5, text: '한대방이 도목 터뜨려도', speaker: null },
   ],
   leading: [],
   trailing: [],
@@ -63,7 +63,7 @@ describe('normalizeProofreadItems — 정규화와 폐기', () => {
   test('seg 범위 밖 항목은 폐기한다', () => {
     const batch: ProofreadBatch = {
       index: 0,
-      targets: [{ id: 'seg-1', text: 'text1' }, { id: 'seg-2', text: 'text2' }],
+      targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'text1', speaker: null }, { id: 'seg-2', seq: 1, startSec: 5, text: 'text2', speaker: null }],
       leading: [],
       trailing: [],
     }
@@ -76,7 +76,7 @@ describe('normalizeProofreadItems — 정규화와 폐기', () => {
   test('환각 span (NOT_FOUND)은 폐기한다', () => {
     const batch: ProofreadBatch = {
       index: 0,
-      targets: [{ id: 'seg-1', text: 'hello world' }],
+      targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'hello world', speaker: null }],
       leading: [],
       trailing: [],
     }
@@ -89,7 +89,7 @@ describe('normalizeProofreadItems — 정규화와 폐기', () => {
   test('original === suggested는 폐기한다', () => {
     const batch: ProofreadBatch = {
       index: 0,
-      targets: [{ id: 'seg-1', text: 'hello hello' }],
+      targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'hello hello', speaker: null }],
       leading: [],
       trailing: [],
     }
@@ -102,7 +102,7 @@ describe('normalizeProofreadItems — 정규화와 폐기', () => {
   test('40자 초과는 폐기한다', () => {
     const batch: ProofreadBatch = {
       index: 0,
-      targets: [{ id: 'seg-1', text: 'a'.repeat(50) }],
+      targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'a'.repeat(50), speaker: null }],
       leading: [],
       trailing: [],
     }
@@ -116,7 +116,7 @@ describe('normalizeProofreadItems — 정규화와 폐기', () => {
   test('charOffset는 resolveSpan이 반환한 값을 쓴다', () => {
     const batch: ProofreadBatch = {
       index: 0,
-      targets: [{ id: 'seg-1', text: 'hello earth' }],
+      targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'hello earth', speaker: null }],
       leading: [],
       trailing: [],
     }
@@ -131,7 +131,7 @@ describe('normalizeProofreadItems — 정규화와 폐기', () => {
   test('HIGH 우선으로 절단한다', () => {
     const batch: ProofreadBatch = {
       index: 0,
-      targets: [{ id: 'seg-1', text: 'high1 medium1 low1 high2' }],
+      targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'high1 medium1 low1 high2', speaker: null }],
       leading: [],
       trailing: [],
     }
@@ -223,23 +223,24 @@ describe('runProofreadJob — 통합 경로', () => {
 
   const mockBatch1: ProofreadBatch = {
     index: 0,
-    targets: [{ id: 'seg-1', text: 'text1' }],
+    targets: [{ id: 'seg-1', seq: 0, startSec: 0, text: 'text1', speaker: null }],
     leading: [],
     trailing: [],
   }
 
   const mockBatch2: ProofreadBatch = {
     index: 1,
-    targets: [{ id: 'seg-2', text: 'text2' }],
+    targets: [{ id: 'seg-2', seq: 1, startSec: 5, text: 'text2', speaker: null }],
     leading: [],
     trailing: [],
   }
 
   const mockCharge: ChargeSuccess = {
-    ok: true,
+    allowed: true,
     plan: 'TOKEN',
+    action: 'LLM_PROOFREAD',
     cost: 2,
-    elapsed: 100,
+    usageEventId: 'ue-1',
   }
 
   test('1. 전 묶음 성공 → DONE, 환불 호출 0회', async () => {

@@ -9,11 +9,18 @@
  * "노트북(선택)"은 task-031 §2-B — `POST /api/recordings`는 처음부터 `notebookId`를 받고
  * 소유권 검증까지 했는데(task-011 항목6) 이 화면이 보내지 않아 업로드 시점에 노트북을
  * 고를 수단이 없었다. 서버는 그대로 두고 UI만 채운 변경이다.
+ *
+ * task-039 — 안드로이드 앱(Capacitor)에서는 상단에 **앱 내 녹음** 패널이 추가로 뜬다.
+ * 녹음이 끝나면 그 컴포넌트가 `File`을 만들어 아래 `file` 상태에 그대로 주입하므로
+ * 제출 경로(`POST /api/recordings`)는 파일 선택과 완전히 동일하다 — 서버 변경 0건.
+ * 웹 브라우저에서는 이 패널이 아예 마운트되지 않는다.
  */
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import BackLink from '@/components/nav/BackLink'
+import NativeRecorder from '@/components/recording/NativeRecorder'
+import { useIsNativeApp } from '@/lib/native/useIsNativeApp'
 import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 interface NotebookOption {
@@ -30,6 +37,8 @@ export default function RecordingUploadPage() {
   const [notebooks, setNotebooks] = useState<NotebookOption[]>([])
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // 네이티브 여부는 hydration 이후에만 반영된다 — 렌더 중 `window`를 읽으면 서버 렌더와 어긋난다.
+  const isNative = useIsNativeApp()
 
   useEffect(() => {
     let cancelled = false
@@ -87,6 +96,15 @@ export default function RecordingUploadPage() {
         <h1 className="text-xl font-semibold text-fg">녹음 업로드</h1>
       </div>
 
+      {isNative && (
+        <NativeRecorder
+          onRecorded={(recorded) => {
+            setFile(recorded)
+            setError(null)
+          }}
+        />
+      )}
+
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-5">
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">녹음 파일</span>
@@ -96,6 +114,13 @@ export default function RecordingUploadPage() {
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="text-sm"
           />
+          {/* 앱 내 녹음으로 주입된 File 은 `<input type=file>` 에 반영되지 않는다(보안상
+              value 를 스크립트로 세팅할 수 없다) — 무엇이 선택돼 있는지 따로 보여 준다. */}
+          {file !== null && (
+            <span className="text-xs text-fg-subtle">
+              선택됨: {file.name} ({(file.size / (1024 * 1024)).toFixed(1)}MB)
+            </span>
+          )}
         </label>
 
         <label className="flex flex-col gap-1 text-sm">

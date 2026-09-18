@@ -45,3 +45,41 @@ export function isGoogleLoginEnabled(): boolean {
 export function buildGoogleRedirectUri(base: string): string {
   return `${base}/api/auth/google/callback`
 }
+
+// ── 앱(Capacitor) 딥링크 — task-039 §8-6 ────────────────────────────────────
+// 커스텀 스킴이라 Android App Links(assetlinks.json) 검증이 필요 없다. Google Cloud
+// Console도 건드릴 필요가 없다 — 인가는 Custom Tab에서 서버 콜백(OAUTH_CALLBACK_BASE)으로
+// 돌아오므로 redirect URI가 그대로다.
+
+export const DEFAULT_APP_DEEP_LINK_SCHEME = 'voicevault'
+
+/**
+ * 딥링크 스킴. RFC 3986 scheme 문법(`ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )`)을 강제한다 —
+ * `.env` 오타(`voicevault://`처럼 구분자까지 넣는 실수 포함)가 그대로 `Location` 헤더에 실려
+ * 엉뚱한 URL로 리다이렉트되는 것을 막는다. 형식이 어긋나면 기본값으로 수렴한다.
+ */
+export function getAppDeepLinkScheme(): string {
+  const raw = readEnv('APP_DEEP_LINK_SCHEME')
+  if (raw === null) return DEFAULT_APP_DEEP_LINK_SCHEME
+  const scheme = raw.replace(/:\/\/$/, '').replace(/:$/, '').toLowerCase()
+  if (!/^[a-z][a-z0-9+.-]*$/.test(scheme)) {
+    console.warn('[oauth] APP_DEEP_LINK_SCHEME 형식이 올바르지 않아 기본값을 사용합니다')
+    return DEFAULT_APP_DEEP_LINK_SCHEME
+  }
+  return scheme
+}
+
+/**
+ * 앱이 받는 딥링크 URL. `code`(성공) 또는 `error`(실패) 중 하나만 실린다 — 두 경우 모두
+ * 앱의 `appUrlOpen` 핸들러 하나가 처리한다. authority는 항상 `auth`이며, 매니페스트
+ * intent-filter가 `host="auth"`로 정확히 이 계약만 받는다.
+ *
+ * 🔒 30일 세션 토큰을 여기 싣지 않는다 — 딥링크 URL은 브라우저 히스토리·Referer·nginx
+ *    액세스 로그에 남는다. 실리는 것은 60초·1회용 코드뿐이다(`app-code.ts`).
+ */
+export function buildAppCallbackDeepLink(params: { code?: string; error?: string }): string {
+  const url = new URL(`${getAppDeepLinkScheme()}://auth/callback`)
+  if (params.code) url.searchParams.set('code', params.code)
+  if (params.error) url.searchParams.set('error', params.error)
+  return url.toString()
+}

@@ -15,12 +15,19 @@
     "db:migrate": "node ./node_modules/.bin/prisma migrate dev",
     "db:push": "node ./node_modules/.bin/prisma db push",
     "db:seed": "node ./node_modules/.bin/prisma db seed",
-    "db:studio": "node ./node_modules/.bin/prisma studio"
+    "db:studio": "node ./node_modules/.bin/prisma studio",
+    "apk:build": "bash scripts/build-apk.sh",
+    "apk:icons": "node scripts/gen-app-icons.mjs"
   },
   "prisma": {
     "seed": "node ./node_modules/.bin/tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "7.1.0",
+    "@capacitor/app": "7.1.2",
+    "@capacitor/browser": "7.0.5",
+    "@capacitor/core": "7.6.9",
+    "@capgo/capacitor-audio-recorder": "7.1.10",
     "@prisma/client": "^6.0.0",
     "@workspace/auth-oauth": "file:/home/brownjeon/NFS/homes/brownjeon/project/shared/auth-oauth",
     "ajv": "8.17.1",
@@ -35,6 +42,8 @@
     "yazl": "3.3.1"
   },
   "devDependencies": {
+    "@capacitor/android": "7.6.9",
+    "@capacitor/cli": "7.6.9",
     "@swc/jest": "0.2.39",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "6.9.1",

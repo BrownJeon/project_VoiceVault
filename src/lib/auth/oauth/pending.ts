@@ -16,7 +16,7 @@
  * 유효기간 15분 — 초대코드를 찾아 입력하기엔 넉넉하고, 탈취된 쿠키의 수명은 짧게.
  */
 import jwt from 'jsonwebtoken'
-import { sanitizeNextPath } from '@/lib/auth/oauth/next-path'
+import { parsePlatform, sanitizeNextPath, type AuthPlatform } from '@/lib/auth/oauth/next-path'
 import type { OAuthProfile } from '@/lib/auth/oauth/providers'
 
 export const OAUTH_PENDING_COOKIE = 'vv_oauth_pending'
@@ -41,6 +41,12 @@ interface PendingPayload {
   v: boolean
   /** 가입 후 돌아갈 내부 경로 */
   r: string
+  /**
+   * task-039 — 'app'이면 가입 완료 시 세션 쿠키 대신 1회용 코드 딥링크를 돌려준다.
+   * 앱의 초대코드 화면은 **Custom Tab 안에서** 뜨므로 거기에 쿠키를 심어도 앱 WebView는
+   * 로그아웃 상태 그대로다(§8-8).
+   */
+  pf?: AuthPlatform
 }
 
 export interface PendingSignup {
@@ -50,9 +56,14 @@ export interface PendingSignup {
   avatar: string | null
   emailVerified: boolean
   nextPath: string
+  platform: AuthPlatform
 }
 
-export function signPendingSignup(profile: OAuthProfile, nextPath: string): string {
+export function signPendingSignup(
+  profile: OAuthProfile,
+  nextPath: string,
+  platform: AuthPlatform = 'web',
+): string {
   const payload: PendingPayload = {
     i: profile.providerId,
     e: profile.email,
@@ -60,6 +71,7 @@ export function signPendingSignup(profile: OAuthProfile, nextPath: string): stri
     av: profile.avatar,
     v: profile.emailVerified === true,
     r: sanitizeNextPath(nextPath),
+    pf: platform,
   }
   return jwt.sign(payload, getPendingSecret(), {
     expiresIn: OAUTH_PENDING_MAX_AGE_SEC,
@@ -108,6 +120,8 @@ export function verifyPendingSignup(token: string | null | undefined): PendingVe
       // 서명 토큰이라 위조는 불가능하지만, 타입이 어긋난 값이 true로 통과하지 않게 `=== true`.
       emailVerified: payload.v === true,
       nextPath: sanitizeNextPath(payload.r),
+      // 필드가 없는 기존 토큰(배포 직전 발급분)은 web으로 수렴한다.
+      platform: parsePlatform(payload.pf),
     },
   }
 }

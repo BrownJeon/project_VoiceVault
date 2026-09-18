@@ -16,15 +16,20 @@ const TEMPLATES = [
   { id: 'tpl-2', name: '강의노트', category: 'lecture', description: null, isSystem: true },
 ]
 
+/** 템플릿 목록은 비동기로 도착한다 — 옵션이 렌더되기 전에 `fireEvent.change`를 쏘면
+ *  해당 option이 없어 값이 적용되지 않는다(자동 추천 제거 전에는 추천이 기본값을 넣어줘서
+ *  이 대기가 필요 없었다). */
+async function selectTemplate(id: string) {
+  await screen.findByRole('option', { name: TEMPLATES.find((t) => t.id === id)!.name })
+  fireEvent.change(await screen.findByRole('combobox'), { target: { value: id } })
+}
+
 let analyzeResponse: { httpOk: boolean; status: number; body: unknown }
 
 function setupFetch() {
   global.fetch = jest.fn(async (url: string) => {
     if (url === '/api/templates') {
       return { ok: true, status: 200, json: async () => ({ ok: true, templates: TEMPLATES }) }
-    }
-    if (String(url).endsWith('/recommend-template')) {
-      return { ok: true, status: 200, json: async () => ({ ok: true, recommendations: [{ templateId: 'tpl-1', reason: 'r' }] }) }
     }
     return { ok: analyzeResponse.httpOk, status: analyzeResponse.status, json: async () => analyzeResponse.body }
   }) as unknown as typeof fetch
@@ -71,6 +76,10 @@ describe('AnalysisResultPanel — 진행 중 표시(R5)', () => {
   test('R4 — 그 템플릿이 이미 도는 중이면 [분석 실행]을 다시 누를 수 없다', async () => {
     render(<AnalysisResultPanel recordingId="rec-1" analyses={[analysis({ templateId: 'tpl-1' })]} />)
 
+    // 자동 추천 제거(2026-09-18) 전에는 추천 1순위가 tpl-1을 기본 선택해줘서 이 고르기가
+    // 필요 없었다. 이제 기본값이 "선택하세요"라 테스트가 직접 고른다.
+    await selectTemplate('tpl-1')
+
     const button = await screen.findByRole('button', { name: '분석 중…' })
     expect(button).toBeDisabled()
   })
@@ -78,8 +87,7 @@ describe('AnalysisResultPanel — 진행 중 표시(R5)', () => {
   test('R4 — 다른 템플릿이 도는 중인 것은 새 분석을 막지 않는다(가드는 조합 단위)', async () => {
     render(<AnalysisResultPanel recordingId="rec-1" analyses={[analysis({ id: 'an-9', templateId: 'tpl-2' })]} />)
 
-    const select = await screen.findByRole('combobox')
-    fireEvent.change(select, { target: { value: 'tpl-1' } })
+    await selectTemplate('tpl-1')
 
     await waitFor(() => expect(screen.getByRole('button', { name: '분석 실행' })).toBeEnabled())
   })
@@ -94,6 +102,8 @@ describe('AnalysisResultPanel — 비동기 실패 노출(R2)', () => {
 
   test('202로 시작한 분석이 폴링에서 FAILED로 오면 사유가 화면에 뜬다', async () => {
     const { rerender } = render(<AnalysisResultPanel recordingId="rec-1" analyses={[]} />)
+
+    await selectTemplate('tpl-1')
 
     const button = await screen.findByRole('button', { name: '분석 실행' })
     await waitFor(() => expect(button).toBeEnabled())

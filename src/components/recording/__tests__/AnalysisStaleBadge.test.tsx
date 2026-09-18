@@ -31,7 +31,7 @@ let fetchMock: jest.Mock
 function setupFetch() {
   fetchMock = jest.fn(async (url: string) => {
     if (url === '/api/templates') return { ok: true, status: 200, json: async () => ({ ok: true, templates: [] }) }
-    return { ok: true, status: 200, json: async () => ({ ok: true, recommendations: [] }) }
+    return { ok: true, status: 200, json: async () => ({ ok: true }) }
   })
   global.fetch = fetchMock as unknown as typeof fetch
 }

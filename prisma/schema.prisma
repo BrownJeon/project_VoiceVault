@@ -44,11 +44,29 @@ model User {
   // task-010 developer 추가 — 결제 주문 원장 역참조(웹훅이 paymentId→userId를 찾을 때는
   // PaymentOrder.userId로 직접 조회하지만, User 삭제 시 연쇄 삭제를 위해 관계는 필요).
   paymentOrders     PaymentOrder[]
+  // task-039 — 앱 딥링크 1회용 코드. 계정이 지워지면 미소각 코드도 함께 사라져야 한다.
+  appAuthCodes      AppAuthCode[]
 
   // MariaDB/InnoDB는 unique 인덱스에서 NULL을 서로 다른 값으로 취급하므로 초대코드 대기
   // 상태(oauthId 미확정)의 여러 행이 이 제약에 걸리지 않는다 — TheThinker task-014에서
   // 동일 패턴 실측 확인됨(그 프로젝트 schema.prisma 주석 참고).
   @@unique([provider, oauthId])
+}
+
+/// task-039 — 앱(Capacitor) 딥링크 코드 교환용 1회용 코드. 60초 TTL, 사용 즉시 소각.
+/// Custom Tab에서 발급된 세션 쿠키는 앱 WebView로 오지 않으므로, 콜백은 세션 대신 이
+/// 코드를 `voicevault://auth/callback?code=`로 넘기고 앱이 `/api/auth/app-exchange`에서
+/// 진짜 세션 쿠키로 바꾼다(`src/lib/auth/oauth/app-code.ts`).
+model AppAuthCode {
+  code      String    @id
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
 
 // ─── 노트북(폴더) ───────────────────────────────────────────────────────────

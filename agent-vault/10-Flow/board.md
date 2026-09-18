@@ -74,23 +74,20 @@ tags:
 
 ## Doing
 
-- **task-038 전사 교정(Proofread) — 구현 완료, 테스트 수선 중** 🔵
-  → [[task-038-transcript-proofread]] (계획서 `~/.claude/plans/hidden-plotting-gray.md`)
-  녹음 상세 "전사 결과" 헤딩 옆 `[교정]` → LLM 묶음 검출 → 체크박스 일괄 적용.
-  단가 `LLM_PROOFREAD` 묶음당 1 VVT, 환불은 전액이되 **연속 3회 상한**.
+- **task-039 안드로이드 APK(보이스저장소) — Capacitor 셸 + 네이티브 녹음** 🔵
+  → [[task-039-android-apk]]
+  자매 프로젝트(bjj-trainning·TheMeal) 조사 결과 **TheMeal**(Next.js+Google OAuth 전용, 구조 거의
+  동일)이 직접 참고 사례. "앱은 껍데기, 내용은 서버" 셸(운영 URL을 WebView로 로드, 웹 변경은
+  재빌드 불필요) + OAuth는 Custom Tab+딥링크 코드교환으로 이식. **이번 라운드는 범위를 넓혀
+  앱 안 네이티브 마이크 녹음 기능도 추가**(사용자 확정) — 두 참고 프로젝트에 선례 없어 Analyst가
+  플러그인 조사부터. 아이콘 초안(SVG, 마이크+음파+전사줄 컨셉) 생성해 사용자 확인 대기.
 
-  **진행 상태**: Analyst 완료(§8 — 상수 `MAX_SEGMENTS` 40→**64**, `maxItems` 8→**10** 판정) →
-  Developer P0~P4 구현 완료(1,712줄, 미커밋) → Reviewer PASS(**단 테스트 초록 전 정적 감사라
-  재감사 필요**) → **QA 수선 중**.
+  **Analyst 완료(§8)** — 녹음 플러그인 `@capgo/capacitor-audio-recorder@7.1.10` 확정(`@capacitor-community/voice-recorder`는 npm에 **존재하지 않음**, 실측 확인), 업로드는 기존 `POST /api/recordings` 재사용(서버 변경 0), `allowBackup=false`(WebView 쿠키 저장소가 Auto Backup 대상이라는 근거로, httpOnly 여부와 무관), 딥링크 `voicevault://auth/...` 호스트 제한, 패키지ID `com.miraclepenguin.voicevault` 확정, `keep-awake` 플러그인 필수(3개 녹음 플러그인 후보 전부 foreground service 없어 화면 꺼지면 마이크 끊김 — 실기기 확인 항목으로 명시). **사용자 결정**: 1회용 OAuth 교환 코드는 TheMeal과 동일하게 **Prisma DB 모델**로 저장(스키마 변경 + `prisma db push` 필요, 실행 전 승인 게이트).
 
-  ⛔ **QA 1차·2차 보고가 실측과 달랐다** — 두 에이전트가 "결함 0건·55케이스 PASS"로 보고했으나
-  **jest를 실행하지 않은 상태**였고, 메인 세션 실측에서 **15건 실패**가 드러났다(원인은 전부 mock
-  결함, 구현 결함 0건). [[task-009-phase8-mindmap-export-share]]와 같은 계열의 재발 →
-  재발 방지 규칙 5개를 task-038 §11-3에 정리, **`30-Knowledge/` 승격 후보**.
-
-  **남은 것**: 테스트 GREEN → 변이 4건 실제 실행(M1 환불상한 러너·고아 양쪽 / M2 하트비트 /
-  M3 `contentVersion` +1 / M4 파생물 1회) → **Reviewer 재감사** → 전체 회귀 →
-  **사용자 승인 게이트**(`prisma db push` → pm2 재기동 → 라이브 e2e). 커밋·푸시 모두 승인 전 금지.
+  **진행 상태**: Analyst → Developer → Reviewer **PASS** → QA(신규 테스트 55건, 1,702 tests 통과) →
+  **사용자 승인 하에 배포 완료**(`prisma db push`+빌드+`pm2 restart voicevault`, 웹 로그인 영향 없음
+  스모크 테스트 확인). 남은 것: **실기기 사이드로드 검증(T-2~T-10)** — 로그인, 녹음→업로드→전사,
+  화면꺼짐/전화수신 시 마이크 동작, 키보드 가림 등. APK 전달 완료, 사용자 기기 테스트 대기.
 
 - **B-1 실기기 육안 확인 → 코드 레벨 재검증 완료, 육안 6건만 남음** 🟠
   → [[task-033-b1-device-verification]] · [[task-034-b1-failures]]
@@ -105,6 +102,17 @@ tags:
 ## Review
 
 ## Done
+
+- **task-038 전사 교정(Proofread) — 구현·테스트 수선·배포·라이브 e2e 전부 완료 (2026-09-18)** —
+  녹음 상세 "전사 결과" 옆 `[교정]` → LLM 묶음 검출(오인식 의심 단어) → 체크박스 일괄 적용.
+  단가 `LLM_PROOFREAD` 묶음당 1 VVT, 환불은 전액이되 **연속 3회 상한**.
+  ⛔ **QA 1·2차가 jest 미실행 상태로 "결함 0건"을 거짓 보고**해 메인 세션 실측(15건 실패, 전부
+  mock 결함)으로 기각·정정([[task-009-phase8-mindmap-export-share]]와 같은 계열 재발,
+  재발 방지 규칙 5개 §11-3에 정리·`30-Knowledge/` 승격 후보) → 수선 후 GREEN, 변이 4건 실증,
+  Reviewer 재감사 PASS. 커밋 `3480e28`, `prisma db push` 완료 후 홈서버에서 빌드+`pm2 restart
+  voicevault`+라이브 e2e 실행 — 30초 검증 녹음으로 실제 클릭해 `DONE`(과금 정확히 1행, 환각 없음,
+  ERROR 0건) 확인. **부수 발견**: `recommend-template` 자동추천이 스키마 위반으로 매번 폴백되는
+  **기존 별개 결함**(화면 영향 없음, 원인 미조사 — 별도 라운드 대상) → [[task-038-transcript-proofread]]
 
 - **task-037 mindmap·share 502 소멸 — 실패 4/14 → 0/14, 1차 통과 0/14 → 14/14 (2026-09-18)** —
   [[task-036-sync-path-measurement]]가 실측으로 찾은 신뢰성 결함을 수정하고 **같은 하네스·같은

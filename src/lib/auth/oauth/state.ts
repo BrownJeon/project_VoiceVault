@@ -6,10 +6,15 @@
  * 받은 유효한 (code, state)를 피해자에게 그대로 열게 함)를 막지 못한다. 그래서 리다이렉트
  * 단계에서 nonce를 만들어 state 파라미터와 httpOnly 쿠키 양쪽에 넣고, 콜백에서 두 값이
  * 일치할 때만 통과시킨다(double-submit).
+ *
+ * task-039 — `platform`을 쿼리가 아니라 **서명된 state 안에** 싣는다. 콜백 URL은 Google이
+ * 그대로 돌려주는 값이라 사용자가 조작할 수 있는데, 앱 분기(세션 쿠키 대신 1회용 코드
+ * 딥링크 발급)는 "이 브라우저가 앱 로그인으로 시작했다"는 사실에 의존하므로 위조 불가능한
+ * 곳에 둔다.
  */
 import jwt from 'jsonwebtoken'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { sanitizeNextPath } from '@/lib/auth/oauth/next-path'
+import { parsePlatform, sanitizeNextPath, type AuthPlatform } from '@/lib/auth/oauth/next-path'
 
 export const OAUTH_STATE_COOKIE = 'vv_oauth_state'
 
@@ -39,6 +44,7 @@ export function getClearOAuthStateCookieOptions() {
 interface StatePayload {
   nonce: string
   nextPath: string
+  platform?: AuthPlatform
 }
 
 export interface CreatedState {
@@ -46,9 +52,9 @@ export interface CreatedState {
   nonce: string
 }
 
-export function createOAuthState(nextPath: string): CreatedState {
+export function createOAuthState(nextPath: string, platform: AuthPlatform = 'web'): CreatedState {
   const nonce = randomBytes(16).toString('hex')
-  const payload: StatePayload = { nonce, nextPath: sanitizeNextPath(nextPath) }
+  const payload: StatePayload = { nonce, nextPath: sanitizeNextPath(nextPath), platform }
   const state = jwt.sign(payload, getStateSecret(), {
     expiresIn: OAUTH_STATE_MAX_AGE_SEC,
     algorithm: 'HS256',
@@ -57,7 +63,9 @@ export function createOAuthState(nextPath: string): CreatedState {
 }
 
 export type StateCheckFail = 'missing' | 'malformed' | 'bad_signature' | 'expired' | 'nonce_mismatch'
-export type StateCheckResult = { ok: true; nextPath: string } | { ok: false; reason: StateCheckFail }
+export type StateCheckResult =
+  | { ok: true; nextPath: string; platform: AuthPlatform }
+  | { ok: false; reason: StateCheckFail }
 
 /** 상수시간 문자열 비교 — 길이가 다른 입력도 SHA-256으로 고정 길이화한 뒤 비교한다. */
 function timingSafeEqualStr(a: string, b: string): boolean {
@@ -91,5 +99,7 @@ export function verifyOAuthState(
     return { ok: false, reason: 'nonce_mismatch' }
   }
 
-  return { ok: true, nextPath: sanitizeNextPath(payload.nextPath) }
+  // `platform`이 없는 state(= 이 기능 배포 직전에 발급돼 아직 유효한 토큰)는 `web`으로
+  // 수렴한다 — `parsePlatform`이 `app`이 아닌 모든 값을 web으로 보는 계약 그대로다.
+  return { ok: true, nextPath: sanitizeNextPath(payload.nextPath), platform: parsePlatform(payload.platform) }
 }

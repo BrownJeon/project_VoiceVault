@@ -11,7 +11,6 @@ import {
   assertSupportedSchema,
   SchemaValidationError,
 } from '@/lib/ai/schemaValidate'
-import { buildRecommendSchema, recommendDuplicateCheck } from '@/lib/ai/templateRecommend'
 import type { LlmMessage } from '@/lib/ai/llmClient'
 import { SYSTEM_TEMPLATES } from '@/lib/ai/systemTemplates'
 import {
@@ -25,12 +24,6 @@ import {
   C_VIOLATION_EXPECTED,
   C_PLACEHOLDER,
   C_PLACEHOLDER_EXPECTED,
-  R_VALID,
-  R_DUPLICATE,
-  R_DUPLICATE_EXPECTED,
-  R_BADID,
-  R_BADID_EXPECTED,
-  RECOMMEND_CANDIDATE_IDS,
   TPL_MEETING,
   TPL_PERSONAL,
 } from './fixtures'
@@ -180,57 +173,75 @@ describe('runJsonAnalysis — §3-2 재시도 흐름(1회 고정)', () => {
   })
 })
 
-describe('§4 자동 추천 — Fixture R', () => {
-  const schema = buildRecommendSchema(RECOMMEND_CANDIDATE_IDS)
+describe('extraCheck — ajv가 못 잡는 위반을 같은 재시도 경로에 태운다', () => {
+  /**
+   * 원래 이 절은 자동 템플릿 추천(`templateRecommend.ts`)의 스키마·중복검사를 소재로
+   * `extraCheck`를 검증했다. 2026-09-18에 추천 기능이 제거되면서, 메커니즘 테스트가
+   * 사라진 기능에 묶여 있지 않도록 **테스트 안에서 자립하는 최소 소재**로 바꿨다.
+   *
+   * 검증 대상은 여전히 `runJsonAnalysis`의 일반 훅이다: ajv 구조는 통과하지만 도메인 규칙을
+   * 어기는 응답을 `extraCheck`가 잡아내고, 그 위반 문구가 **재시도 프롬프트에 실려** 2회차
+   * 호출로 이어지는가.
+   */
+  const schema = {
+    type: 'object',
+    required: ['picks'],
+    properties: {
+      picks: {
+        type: 'array',
+        minItems: 2,
+        maxItems: 2,
+        items: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string', enum: ['a', 'b', 'c'] } },
+        },
+      },
+    },
+  } as const
 
-  test('R-valid는 검증 통과 + 중복 검사도 통과', () => {
-    const r = extractAndValidate(R_VALID, schema)
+  /** 서로 다른 두 개를 골라야 한다 — ajv의 enum·개수로는 표현할 수 없는 규칙이다. */
+  function duplicateCheck(data: unknown): string[] {
+    const picks = (data as { picks?: { id?: string }[] }).picks ?? []
+    const ids = picks.map((p) => p.id)
+    return new Set(ids).size === ids.length ? [] : ['/picks: 서로 다른 항목 2개를 골라야 함']
+  }
+
+  const VALID = JSON.stringify({ picks: [{ id: 'a' }, { id: 'b' }] })
+  const DUPLICATE = JSON.stringify({ picks: [{ id: 'a' }, { id: 'a' }] })
+  const BAD_ID = JSON.stringify({ picks: [{ id: 'a' }, { id: 'zzz' }] })
+
+  test('정상 응답은 ajv·extraCheck 둘 다 통과', () => {
+    const r = extractAndValidate(VALID, schema)
     expect(r.ok).toBe(true)
-    if (r.ok) {
-      expect(recommendDuplicateCheck(r.data)).toEqual([])
-    }
+    if (r.ok) expect(duplicateCheck(r.data)).toEqual([])
   })
 
-  test('R-duplicate는 ajv를 통과하지만 extraCheck(중복 검사)가 위반으로 잡는다', () => {
-    const r = extractAndValidate(R_DUPLICATE, schema)
-    expect(r.ok).toBe(true) // ajv 구조는 유효 — 위반은 후처리 검사에서 발생
-    if (r.ok) {
-      expect(new Set(recommendDuplicateCheck(r.data))).toEqual(R_DUPLICATE_EXPECTED)
-    }
+  test('중복은 ajv를 통과하지만 extraCheck가 위반으로 잡는다', () => {
+    const r = extractAndValidate(DUPLICATE, schema)
+    expect(r.ok).toBe(true) // 구조는 유효 — 위반은 후처리 검사에서 발생
+    if (r.ok) expect(duplicateCheck(r.data)).toHaveLength(1)
   })
 
-  test('R-badid는 ajv enum 위반으로 잡힌다', () => {
-    const r = extractAndValidate(R_BADID, schema)
+  test('enum 위반은 ajv 단계에서 잡힌다', () => {
+    const r = extractAndValidate(BAD_ID, schema)
     expect(r.ok).toBe(false)
-    if (!r.ok && !r.parseError) {
-      expect(new Set(r.violations)).toEqual(R_BADID_EXPECTED)
-    } else {
-      throw new Error('expected schema violation, not parse error')
-    }
   })
 
-  test('runJsonAnalysis에 extraCheck로 중복 검사를 태우면 재시도 경로를 탄다', async () => {
+  test('runJsonAnalysis에 extraCheck를 태우면 위반 문구가 재시도 프롬프트에 실린다', async () => {
     const baseMessages: LlmMessage[] = [
       { role: 'system', content: 'sys' },
       { role: 'user', content: 'user prompt' },
     ]
-    const chatFn = jest.fn().mockResolvedValueOnce(R_DUPLICATE).mockResolvedValueOnce(R_VALID)
-    const result = await runJsonAnalysis({
-      messages: baseMessages,
-      schema,
-      chatFn,
-      extraCheck: recommendDuplicateCheck,
-    })
-    expect(result.attempts).toBe(2)
+    const chatFn = jest.fn().mockResolvedValueOnce(DUPLICATE).mockResolvedValueOnce(VALID)
+    const result = await runJsonAnalysis({ messages: baseMessages, schema, chatFn, extraCheck: duplicateCheck })
 
+    expect(result.attempts).toBe(2)
     const secondCallMessages = chatFn.mock.calls[1][0] as LlmMessage[]
     const retryMessage = secondCallMessages[secondCallMessages.length - 1]
-    for (const v of R_DUPLICATE_EXPECTED) {
-      expect(retryMessage.content).toContain(v)
-    }
+    expect(retryMessage.content).toContain('서로 다른 항목 2개를 골라야 함')
   })
 })
-
 describe('§1-E assertSupportedSchema — 저장 시 outputSchema 검증', () => {
   test('시스템 템플릿 6종 outputSchema는 전부 통과한다(lecture의 outline[].points 2단계 중첩 포함)', () => {
     expect(SYSTEM_TEMPLATES).toHaveLength(6)

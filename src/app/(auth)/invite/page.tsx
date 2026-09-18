@@ -63,10 +63,23 @@ export default function InvitePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ inviteCode: pending.inviteRequired ? inviteCode : undefined }),
       })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; next?: string }
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean
+        error?: string
+        next?: string
+        appRedirect?: string | null
+      }
       if (!res.ok || !data.ok) {
         setError(data.error ?? `가입하지 못했습니다 (HTTP ${res.status})`)
         setBusy(false)
+        return
+      }
+      // task-039 — 앱에서 시작한 가입이면 이 화면은 **Custom Tab 안**이다. 서버는 세션
+      // 쿠키 대신 1회용 코드 딥링크를 줬으므로, 여기서 앱으로 돌려보낸다. 딥링크를 받은
+      // 앱이 `/api/auth/app-exchange`에서 진짜 세션을 받는다. `data.appRedirect`는 서버가
+      // `buildAppCallbackDeepLink`로 조립한 값이라 스킴·형식이 이미 고정돼 있다.
+      if (typeof data.appRedirect === 'string' && data.appRedirect.length > 0) {
+        window.location.replace(data.appRedirect)
         return
       }
       // task-013 — 이전엔 여기 `/notebooks`가 하드코딩돼 있어 `DEFAULT_NEXT_PATH`를 바꿔도

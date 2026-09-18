@@ -1,7 +1,7 @@
 /**
  * 사용량 과금 판정 — task-010 analyst 산출물4 의사코드 그대로. `checkAndCharge`가 이
  * 프로젝트에서 STT/LLM/ASK 액션을 실행하기 **전에** 반드시 거쳐야 하는 유일한 게이트다
- * (업로드 route/analyze route/ask messages route 3곳 + 향후 mindmap/recommend/share
+ * (업로드 route/analyze route/ask messages route 3곳 + 향후 mindmap/share
  * AI 포맷팅 라우트도 같은 헬퍼를 재사용).
  *
  * ## COST_TABLE — 유일한 진실원천
@@ -19,7 +19,6 @@ export type MeterAction =
   | 'STT'
   | 'LLM_ANALYZE'
   | 'LLM_MINDMAP'
-  | 'LLM_RECOMMEND'
   | 'LLM_SHARE_FORMAT'
   | 'LLM_PROOFREAD'
   | 'ASK'
@@ -41,7 +40,6 @@ export const COST_TABLE: Record<MeterAction, (quantity: number) => number> = {
   STT: (minutes) => Math.max(1, Math.ceil(minutes)),
   LLM_ANALYZE: (quantity) => 2 * quantity,
   LLM_MINDMAP: (quantity) => 2 * quantity,
-  LLM_RECOMMEND: (quantity) => 1 * quantity,
   LLM_SHARE_FORMAT: (quantity) => 1 * quantity,
   // 교정(task-038)은 **`quantity`가 묶음 수**다 — 이 표의 주석이 예고한 "한 호출에서 여러
   // 건을 한꺼번에 청구할 일"의 첫 사례다. 사용자 확정 단가가 "묶음당 1 VVT"이고, STT와 같은

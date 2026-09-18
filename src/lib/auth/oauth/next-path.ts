@@ -79,8 +79,26 @@ function isAuthFlowPath(path: string): boolean {
   return path === '/login' || path === '/invite' || path.startsWith('/api/auth/') || path === '/api/auth'
 }
 
+export type AuthPlatform = 'web' | 'app'
+
+/**
+ * task-039 — `?platform=` 파싱. 아는 값이 아니면 전부 `web`으로 수렴한다. 앱 분기(세션 쿠키
+ * 대신 1회용 코드 딥링크)는 **명시적으로 `app`이라고 말한 요청에만** 적용한다.
+ *
+ * 이 값이 실제로 신뢰되는 자리는 서명된 OAuth state(`state.ts`)와 서명된 대기 토큰
+ * (`pending.ts`) 안이다 — 콜백 URL은 Google이 그대로 되돌려주는 값이라 사용자가 조작할 수
+ * 있으므로, "앱이냐 웹이냐"라는 분기를 위조 불가능한 곳에 둔다.
+ */
+export function parsePlatform(raw: unknown): AuthPlatform {
+  return raw === 'app' ? 'app' : 'web'
+}
+
 /**
  * task-015 IMP-007 — 로그인 화면의 "Google로 계속하기" href를 만든다.
+ *
+ * task-039 — `platform='app'`이면 `platform=app`을 덧붙인다. 웹 경로의 출력 문자열은
+ * 이전과 **한 글자도 바뀌지 않는다**(`__tests__/next-path.test.ts`·로그인 화면 회귀 테스트가
+ * 그 형태를 고정하고 있다).
  *
  * ★ 오픈 리다이렉트 방어의 최종 권한은 여전히 **서버**(`/api/auth/google`의
  *   `sanitizeNextPath` → `createOAuthState`)에 있다. 이 함수는 그 검증을 대체하거나
@@ -94,11 +112,22 @@ function isAuthFlowPath(path: string): boolean {
  *   중복 호출은 계층별 defense in depth로 의도적으로 남겨 둔 것이며, "이미 sanitize된
  *   값이니 재검증 불필요"라는 이유로 어느 한 겹을 제거하는 것은 금지한다.
  */
-export function buildGoogleAuthHref(rawCallbackUrl: unknown): string {
-  if (typeof rawCallbackUrl !== 'string' || rawCallbackUrl.length === 0) return GOOGLE_AUTH_PATH
+export function buildGoogleAuthHref(rawCallbackUrl: unknown, platform: AuthPlatform = 'web'): string {
+  const platformQuery = platform === 'app' ? 'platform=app' : null
+
+  function withPlatform(base: string, hasQuery: boolean): string {
+    if (platformQuery === null) return base
+    return `${base}${hasQuery ? '&' : '?'}${platformQuery}`
+  }
+
+  if (typeof rawCallbackUrl !== 'string' || rawCallbackUrl.length === 0) {
+    return withPlatform(GOOGLE_AUTH_PATH, false)
+  }
 
   const safeNext = sanitizeNextPath(rawCallbackUrl)
-  if (safeNext === DEFAULT_NEXT_PATH || isAuthFlowPath(safeNext)) return GOOGLE_AUTH_PATH
+  if (safeNext === DEFAULT_NEXT_PATH || isAuthFlowPath(safeNext)) {
+    return withPlatform(GOOGLE_AUTH_PATH, false)
+  }
 
-  return `${GOOGLE_AUTH_PATH}?callbackUrl=${encodeURIComponent(safeNext)}`
+  return withPlatform(`${GOOGLE_AUTH_PATH}?callbackUrl=${encodeURIComponent(safeNext)}`, true)
 }

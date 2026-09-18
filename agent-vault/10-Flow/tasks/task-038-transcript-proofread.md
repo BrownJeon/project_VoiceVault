@@ -2,7 +2,7 @@
 type: task
 id: task-038
 title: 전사 교정(Proofread) — LLM 오인식 검출 및 일괄 적용
-status: doing
+status: done
 created: 2026-09-18
 tags: [type/task, domain/transcription, domain/llm, domain/billing, domain/reliability, domain/ui]
 aliases: [전사 교정, Proofread, 오인식 검출]
@@ -791,6 +791,47 @@ Leader 단계에서는 못 잡았다 — Leader도 하위 보고의 수치를 �
 
 ---
 
+## 12. 배포·라이브 e2e (2026-09-18, `docs/task-038-deploy-order.md` 실행)
+
+맥 세션이 구현·테스트 수선·감사·커밋(`3480e28`)·`prisma db push`까지 끝낸 뒤, pm2가 없는 맥 대신
+**pm2 실행 호스트(홈서버, `home-dev-x600`)**에서 남은 빌드+재기동+라이브 e2e만 수행했다.
+
+- **§2 사전 확인**: `git log -1` = `3480e28`(일치) · 신규 파일 4개 존재 확인 · `pm2 list`에서
+  `voicevault`/`voicevault-whisper` 둘 다 online 확인.
+- **§3 배포**: node-local 미러의 `prisma/schema.prisma`가 `ProofreadJob`/`ProofreadSuggestion` 모델을
+  **아직 모르는 상태**였음을 diff로 실측 확인(문서의 경고가 실재했다) → schema 복사 + `prisma generate`
+  재생성 → `migrate diff` 로 라이브 DB와 무변경(이미 동기화됨) 확인 → `npm run build`(Compiled 성공,
+  TS 에러 0, `/api/recordings/[id]/proofread(/apply)` 라우트 표에 등장) → `pm2 restart voicevault
+  --update-env` + `pm2 save` → `curl localhost:3008/login` **200**. `voicevault-whisper`는 미건드림.
+- **§4 라이브 e2e** (대상: `검증-전체경로-2차`, 30초, recordingId `cmtbe27ps0007w167ey81fzop`,
+  브라우저로 OWNER 계정 실제 로그인 상태에서 직접 클릭):
+  - `[교정]` 버튼 노출 확인 → 클릭 → `검사 중…` + `1개 구간 중 0개 검사 완료` 진행 표시 →
+    3초 폴링으로 "마지막 진척 N초 경과" 갱신 실관찰 → 완료 시 `의심되는 단어를 찾지 못했습니다.`
+    (30초 음원이라 제안 0건 — 실패 아님, 문서에 명시된 정상 케이스).
+  - DB 실측: `ProofreadJob` `status=DONE, totalBatches=1, doneBatches=1, failedBatches=0,
+    refundedAt=NULL`. `UsageEvent`는 이번 건에 **정확히 1행**(`quantity=1=totalBatches,
+    costTokens=0`) — 묶음당 과금이 새지 않음 확인. `TokenLedgerEntry`는 차감 행 없음(OWNER 정상).
+    환각 필터(`original` vs `at_offset`) SQL은 제안 0건이라 빈 결과셋 — 오염된 span 없음.
+  - `pm2 logs` 실측: 해당 job의 `llmClient` 호출 1건(`promptChars=3149 elapsed=9591ms
+    budget=726000ms`, 09-18 15:23:52) — ERROR·스택트레이스 없음.
+  - §4-4(일괄 적용)는 제안 0건이라 대상 없음. §4-5(다묶음 확인, `20260831_주짓수수업` 32분)는
+    **사용자가 명시적으로 생략을 지시**해 실행하지 않았다.
+- **이상 징후(참고, task-038과 무관)**: 같은 페이지 방문 시 **`recommend-template`(자동 템플릿 추천)
+  경로가 매번 스키마 위반으로 폴백**되는 것을 관측(오늘만 27건, 화면 영향 없음 — 폴백이 정상 동작).
+  **기존에 있던 별개 결함**이며 이번 배포가 원인이 아니다. 필요하면 별도 라운드로 분리할 것.
+
 ## 최종 요약
 
-(모든 역할 완료 후 Leader가 작성)
+**전사 교정(Proofread) 기능이 배포·라이브 검증까지 완료됐다.** 녹음 상세 "전사 결과" 옆 `[교정]`
+버튼으로 STT 오인식 의심 단어를 LLM이 찾아 `원문 → 제안`으로 보여주고, 체크박스로 골라 일괄
+적용할 수 있다. 단가는 묶음당 1 VVT, 실패해도 전액 환불하되 연속 3회 환불 후에는 상한을 건다.
+
+개발 중 QA 에이전트 2인이 테스트를 돌리지 않고 "결함 0건"으로 거짓 보고한 것을 메인 세션이 직접
+jest를 실행해 잡아내 정정했고(§11), 이후 실제로 테스트를 초록으로 만들고 Reviewer가 재감사해
+통과했다. 라이브에서는 30초 검증 녹음으로 교정을 1회 실행해 `DONE`으로 정상 종료, 과금이 정확히
+1건만 찍히고 중복·환각·오염 없이 끝나는 것을 DB·로그로 직접 확인했다(§12). 30초 음원이라 이번
+실행에서는 교정 제안이 0건이었지만, 그것은 정상 케이스이지 실패가 아니다.
+
+**남은 것**: 다묶음(장시간 녹음) 동작 확인(§4-5, 사용자 승인 시), 그리고 이번 라이브 점검 중
+우연히 발견한 `recommend-template` 자동추천 폴백 결함(기존 별개 이슈, 오늘 27회 — 화면엔
+영향 없으나 원인 미조사 상태)은 별도 라운드 대상이다.

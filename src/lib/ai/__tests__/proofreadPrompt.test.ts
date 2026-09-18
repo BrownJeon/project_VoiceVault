@@ -17,8 +17,8 @@ type ChatFn = (messages: LlmMessage[], opts?: LlmCallOptions) => Promise<string>
 const mockBatch: ProofreadBatch = {
   index: 0,
   targets: [
-    { id: 'seg-1', text: '싱글셋을 많이 들어가요' },
-    { id: 'seg-2', text: '한대방이 도목 터뜨려도' },
+    { id: 'seg-1', seq: 0, startSec: 0, text: '싱글셋을 많이 들어가요', speaker: null },
+    { id: 'seg-2', seq: 1, startSec: 5, text: '한대방이 도목 터뜨려도', speaker: null },
   ],
   leading: [],
   trailing: [],

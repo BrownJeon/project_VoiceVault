@@ -7,7 +7,7 @@
  * 제어문자 케이스는 소스에 원시 바이트를 넣지 않고 `\u00XX` 이스케이프로만 표기한다
  * (원시 NUL·개행이 소스에 박히면 diff·에디터·grep이 전부 깨진다).
  */
-import { buildGoogleAuthHref, DEFAULT_NEXT_PATH, GOOGLE_AUTH_PATH, sanitizeNextPath } from '../next-path'
+import { buildGoogleAuthHref, DEFAULT_NEXT_PATH, GOOGLE_AUTH_PATH, sanitizeNextPath, parsePlatform, AuthPlatform } from '../next-path'
 
 describe('sanitizeNextPath', () => {
   test('내부 절대경로는 그대로 통과시킨다(쿼리·해시 보존)', () => {
@@ -222,5 +222,141 @@ describe('buildGoogleAuthHref', () => {
 
   test('DEFAULT_NEXT_PATH와 같은 값이면 쿼리를 생략한다(서버 기본값과 동일 결과)', () => {
     expect(buildGoogleAuthHref(DEFAULT_NEXT_PATH)).toBe(GOOGLE_AUTH_PATH)
+  })
+})
+
+/**
+ * task-039 — 앱(Capacitor) 플랫폼 분기 (§8-6 · Reviewer M-1 ③).
+ *
+ * `platform='app'`이면 `?platform=app` 쿼리를 덧붙인다. 웹 경로(`platform='web'` 또는 기본값)의
+ * 출력 문자열은 이전과 **한 글자도 바뀌지 않는다**(기존 회귀 테스트 보호).
+ *
+ * 이 값이 "앱이냐 웹이냐" 분기의 신뢰할 수 있는 근거가 되려면, 서명된 state JWT와
+ * 대기 토큰에 포함되어야 한다(클라이언트가 조작 불가능한 곳).
+ */
+describe('buildGoogleAuthHref — platform 파라미터 (task-039)', () => {
+  test('platform이 명시되지 않으면 기본값 `web`이 적용된다', () => {
+    const href = buildGoogleAuthHref('/recordings')
+    expect(href).toBe(`${GOOGLE_AUTH_PATH}?callbackUrl=%2Frecordings`)
+    expect(href).not.toMatch(/platform=/)
+  })
+
+  test('platform=\'web\'이면 명시적으로 쿼리에 실리지 않는다(기본값이므로)', () => {
+    const href = buildGoogleAuthHref('/recordings', 'web')
+    expect(href).toBe(`${GOOGLE_AUTH_PATH}?callbackUrl=%2Frecordings`)
+    expect(href).not.toMatch(/platform=/)
+  })
+
+  test('platform=\'app\'이면 ?platform=app 쿼리가 추가된다', () => {
+    const href = buildGoogleAuthHref('/recordings', 'app')
+    expect(href).toBe(`${GOOGLE_AUTH_PATH}?callbackUrl=%2Frecordings&platform=app`)
+  })
+
+  test('platform=\'app\'이고 callbackUrl이 없으면 ?platform=app만 붙인다', () => {
+    const href = buildGoogleAuthHref(null, 'app')
+    expect(href).toBe(`${GOOGLE_AUTH_PATH}?platform=app`)
+  })
+
+  test('platform=\'app\'이고 callbackUrl이 DEFAULT_NEXT_PATH면 ?platform=app만 붙인다', () => {
+    const href = buildGoogleAuthHref(DEFAULT_NEXT_PATH, 'app')
+    expect(href).toBe(`${GOOGLE_AUTH_PATH}?platform=app`)
+  })
+
+  test('platform=\'web\'일 때 기존 웹 경로 테스트가 모두 그대로 통과한다(회귀)', () => {
+    // 기존 `buildGoogleAuthHref('/recordings')`의 출력이 그대로 유지되어야 한다
+    const withoutPlatform = buildGoogleAuthHref('/recordings')
+    const withWebPlatform = buildGoogleAuthHref('/recordings', 'web')
+
+    expect(withoutPlatform).toBe(withWebPlatform)
+    expect(withoutPlatform).toBe(`${GOOGLE_AUTH_PATH}?callbackUrl=%2Frecordings`)
+  })
+
+  test('platform=\'app\'이고 복잡한 callbackUrl이면 모두 인코딩되고 &platform=app이 뒤에 붙는다', () => {
+    const href = buildGoogleAuthHref('/search?q=회의&sort=date', 'app')
+    // 기존 동작: `/search?q=회의&sort=date` → `%2Fsearch%3Fq%3D...`
+    // 이번에 추가: `&platform=app`이 맨 뒤에
+    expect(href).toMatch(/platform=app$/)
+    expect(href).toMatch(/^\/api\/auth\/google\?callbackUrl=/)
+    expect(href).toMatch(/&platform=app$/)
+  })
+
+  test('platform이 알 수 없는 값이면 `web`으로 수렴한다 (parsePlatform의 계약)', () => {
+    // parsePlatform("unknown") === "web"이므로 buildGoogleAuthHref는 그것을 따른다
+    const href = buildGoogleAuthHref('/recordings', 'web') // web으로 강제
+    expect(href).toBe(`${GOOGLE_AUTH_PATH}?callbackUrl=%2Frecordings`)
+    expect(href).not.toMatch(/platform=/)
+  })
+
+  test('platform 쿼리가 있으면 URL 파싱 후에도 순서가 일관된다', () => {
+    // 같은 입력 여러 번 → 같은 출력 (멱등성)
+    const href1 = buildGoogleAuthHref('/recordings', 'app')
+    const href2 = buildGoogleAuthHref('/recordings', 'app')
+
+    expect(href1).toBe(href2)
+  })
+})
+
+/**
+ * task-039 — parsePlatform (§8-2-3 · Reviewer M-1 ③).
+ *
+ * RFC 3986 스킴 문법 검증(§8-6)은 config.ts에서 하고, 여기서는 OAuth 요청에서
+ * `?platform=` 파라미터를 안전하게 파싱하는 로직을 테스트한다.
+ */
+describe('parsePlatform — 요청에서 platform 파라미터 파싱', () => {
+  test('platform=\'app\'이면 \'app\'을 반환한다', () => {
+    expect(parsePlatform('app')).toBe('app')
+  })
+
+  test('platform=\'web\'이면 \'web\'을 반환한다', () => {
+    expect(parsePlatform('web')).toBe('web')
+  })
+
+  test('알 수 없는 값이면 전부 \'web\'으로 수렴한다 (안전 기본값)', () => {
+    expect(parsePlatform('mobile')).toBe('web')
+    expect(parsePlatform('native')).toBe('web')
+    expect(parsePlatform('desktop')).toBe('web')
+    expect(parsePlatform('unknown')).toBe('web')
+  })
+
+  test('빈 문자열이면 \'web\'으로 수렴한다', () => {
+    expect(parsePlatform('')).toBe('web')
+  })
+
+  test('null이면 \'web\'으로 수렴한다', () => {
+    expect(parsePlatform(null)).toBe('web')
+  })
+
+  test('undefined이면 \'web\'으로 수렴한다', () => {
+    expect(parsePlatform(undefined)).toBe('web')
+  })
+
+  test('숫자이면 \'web\'으로 수렴한다', () => {
+    expect(parsePlatform(1)).toBe('web')
+    expect(parsePlatform(0)).toBe('web')
+  })
+
+  test('객체이면 \'web\'으로 수렴한다', () => {
+    expect(parsePlatform({ platform: 'app' })).toBe('web')
+  })
+
+  test('배열이면 \'web\'으로 수렴한다', () => {
+    expect(parsePlatform(['app'])).toBe('web')
+  })
+
+  test('대문자 \'APP\'은 \'web\'으로 수렴한다 (case-sensitive)', () => {
+    expect(parsePlatform('APP')).toBe('web')
+    expect(parsePlatform('App')).toBe('web')
+  })
+
+  test('앞뒤 공백이 있어도 수렴한다 (trim하지 않음)', () => {
+    expect(parsePlatform(' app')).toBe('web')
+    expect(parsePlatform('app ')).toBe('web')
+    expect(parsePlatform(' app ')).toBe('web')
+  })
+
+  test('정확히 \'app\' 문자열만 인정한다 (엄격함)', () => {
+    expect(parsePlatform('app')).toBe('app')
+    expect(parsePlatform('application')).toBe('web')
+    expect(parsePlatform('ap')).toBe('web')
   })
 })

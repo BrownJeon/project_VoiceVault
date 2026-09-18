@@ -12,6 +12,12 @@
  * task-011 [HIGH] 항목2 — 초대코드 검증의 유일한 경로인데 시도 횟수 제한이 없었다.
  * `completeRateLimit.ts`(IP 기준 인메모리 슬라이딩 윈도우)로 시간당 시도 횟수를 제한한다
  * (초대코드 로직보다 먼저 체크 — 무차별대입이 게이트 자체에 도달하지 못하게 막는다).
+ *
+ * ★ task-039 — 앱(`platform=app`, 대기 토큰에 서명돼 있음)이면 세션 쿠키를 심지 않고
+ *   60초·1회용 딥링크(`appRedirect`)를 돌려준다. 이 응답을 받는 브라우저는 Custom Tab이지
+ *   앱 WebView가 아니라서, 여기서 쿠키를 심어봐야 앱은 여전히 로그아웃 상태다. 이 분기가
+ *   없으면 **초대 사용자의 첫 앱 로그인만 조용히 실패한다**(기존 회원은 콜백에서 이미
+ *   딥링크로 갈라지므로 증상이 안 보인다).
  */
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
@@ -20,6 +26,8 @@ import { getClearPendingCookieOptions, OAUTH_PENDING_COOKIE } from '@/lib/auth/o
 import { evaluateOAuthCompletion } from '@/lib/auth/oauth/complete-gate'
 import { createOAuthUser, findUserByOAuth, maskEmail } from '@/lib/auth/oauth/users'
 import { checkAndRecordCompleteAttempt, clientIpKey } from '@/lib/auth/completeRateLimit'
+import { issueAppAuthCode } from '@/lib/auth/oauth/app-code'
+import { buildAppCallbackDeepLink } from '@/lib/auth/oauth/config'
 
 export const dynamic = 'force-dynamic'
 
@@ -82,7 +90,18 @@ export async function POST(req: NextRequest) {
 
     console.log(`[oauth] 신규 회원 가입 id=${user.id} (${maskEmail(pending.email)}) invite=${gated.inviteGate}`)
 
-    const res = NextResponse.json({ ok: true, next: pending.nextPath })
+    if (pending.platform === 'app') {
+      const code = await issueAppAuthCode(user.id)
+      return clearPending(
+        NextResponse.json({
+          ok: true,
+          next: pending.nextPath,
+          appRedirect: buildAppCallbackDeepLink({ code }),
+        }),
+      )
+    }
+
+    const res = NextResponse.json({ ok: true, next: pending.nextPath, appRedirect: null })
     setSessionCookie(res, { userId: user.id, email: user.email })
     return clearPending(res)
   } catch (e) {

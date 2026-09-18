@@ -65,6 +65,18 @@ __pycache__/
 # mkdir로도 보장하지만, 애초에 clean 대상이 되지 않게 여기서도 막는다.
 /logs/
 
+# Capacitor 안드로이드 프로젝트(task-039) — 소스는 커밋하되 산출물·기계별 값은 제외한다.
+# `local.properties`는 sdk.dir(기계마다 다른 경로)만 들어 있고, 미러에 없으면
+# scripts/build-apk.sh가 만든다.
+/android/build/
+/android/app/build/
+/android/capacitor-cordova-android-plugins/build/
+/android/.gradle/
+/android/local.properties
+/android/.idea/
+*.keystore
+*.jks
+
 # Synology NAS가 만드는 썸네일·확장속성 메타데이터 디렉토리 — 소스가 아니다
 # (NFS 마운트라 어느 디렉토리에서든 생긴다. task-037에서 실수로 커밋될 뻔했다.)
 @eaDir/
