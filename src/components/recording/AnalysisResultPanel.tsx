@@ -95,7 +95,10 @@ export default function AnalysisResultPanel({
   onAnalysisChanged,
 }: AnalysisResultPanelProps) {
   const [templates, setTemplates] = useState<TemplateOption[] | null>(null)
-  const [selectedId, setSelectedId] = useState<string>('')
+  /** 사용자가 이번 화면에서 **직접 고른** 값. `null`이면 아직 안 골랐다는 뜻이고, 그때는
+   *  마지막으로 분석에 쓴 템플릿을 기본값으로 쓴다(아래 `selectedId`). 빈 문자열과 구분하는
+   *  이유는 "선택하세요"를 일부러 고른 경우까지 기본값으로 되돌려버리지 않기 위해서다. */
+  const [pickedId, setPickedId] = useState<string | null>(null)
   /** 분석 **요청**(POST)이 왕복 중. 분석 자체가 도는 시간과 다르다 — 202는 즉시 온다. */
   const [submitting, setSubmitting] = useState(false)
   /** 이번 화면에서 시작시킨 분석의 id. 그 행이 `FAILED`로 바뀌면 상단에 사유를 띄운다(R2). */
@@ -132,6 +135,25 @@ export default function AnalysisResultPanel({
     }
   }, [recordingId])
 
+
+  /**
+   * 셀렉트 기본값 = **마지막으로 분석에 쓴 템플릿**.
+   *
+   * 분석을 끝내고 나중에 다시 들어오면 셀렉트가 "선택하세요"로 비어 있어, 어떤 템플릿으로
+   * 분석했는지 화면 위쪽만 봐서는 알 수 없었다(사용자 보고). 별도 컬럼을 만들지 않고
+   * `analyses`에서 파생시킨다 — 상세 GET이 `createdAt desc`로 내려주므로 `[0]`이 가장 최근
+   * 분석이고, 그 `templateId`가 곧 "마지막으로 쓴 템플릿"이다. 두 번째 진실원천을 만들지
+   * 않는 쪽이 낫고, 재분석·삭제로 이력이 바뀌면 기본값도 자동으로 따라온다.
+   *
+   * effect로 setState하지 않고 렌더 중 계산하는 이유는 추천 기능이 쓰던 근거와 같다
+   * (cascading render 회피 — React 권장 패턴: derive, don't sync).
+   */
+  const lastUsedTemplateId = analyses[0]?.templateId ?? ''
+  /** 템플릿이 지워졌을 수 있다. 목록에 없는 id를 기본값으로 두면 셀렉트는 빈 칸으로 보이는데
+   *  `[분석 실행]`은 활성이라, 눌러도 서버가 거절하는 어긋남이 생긴다. 목록이 도착하고 그
+   *  안에 실제로 있을 때만 채운다. */
+  const rememberedId = (templates ?? []).some((t) => t.id === lastUsedTemplateId) ? lastUsedTemplateId : ''
+  const selectedId = pickedId ?? rememberedId
 
   // 서버에서 내려온 `RUNNING` 행이 진행 중 표시의 유일한 근거다 — 이 컴포넌트의 로컬 상태로
   // 흉내 내면 새로고침·다른 탭에서 시작한 분석이 보이지 않는다(비동기 전환의 핵심 이점 상실).
@@ -209,7 +231,7 @@ export default function AnalysisResultPanel({
           <select
             className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
             value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
+            onChange={(e) => setPickedId(e.target.value)}
           >
             <option value="">선택하세요</option>
             {(templates ?? []).map((t) => (
