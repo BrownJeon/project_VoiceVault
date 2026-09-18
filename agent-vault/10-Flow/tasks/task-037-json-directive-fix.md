@@ -53,7 +53,7 @@ created: 2026-09-18
 ### 검증 계약
 
 - 단위: `npm test` 전체 그린 + `npm run typecheck` + `npm run lint`
-- **실측 재현**: task-036이 쓴 것과 동일한 하네스(`scripts/_measure-sync-paths.ts` — 임시
+- **실측 재현**: task-036이 쓴 것과 동일한 하네스(`scripts/measure-sync-paths.ts` — 임시
   파일이라 저장소에 남아 있지 않다. 재작성 필요)를 **수정 후** 돌려 실패율 4/12 → 0 확인.
   실데이터: 34분 실녹음 2건(resultJson 1,756자급) + 30초 검증녹음(218자).
   `tsx`로 프로덕션 모듈 직접 호출 — 이 프로젝트의 확립된 관례([[task-036-sync-path-measurement]] "방법" 절).
@@ -101,7 +101,7 @@ cite-chip · native-select 재검증 대기 건.
 | `src/lib/ai/mindmapPrompt.ts` | `SYSTEM_MINDMAP` 2번째 줄에 JSON 전용 지시문 이식 + `MINDMAP_SCHEMA.required` `['title','children']` → `['title']` + 근거 주석 |
 | `src/lib/share/formatter.ts` | `SYSTEM_FORMAT` 2번째 줄에 JSON 전용 지시문 이식 |
 | `src/lib/ai/__tests__/mindmapPrompt.test.ts` | 결함을 고정하던 회귀 테스트 교체 + 새 동작 고정 테스트 4건 추가 |
-| `scripts/_measure-sync-paths.ts` | **신규** — QA가 돌릴 실패율 재실측 하네스([[task-036-sync-path-measurement]] 방식 재작성) |
+| `scripts/measure-sync-paths.ts` | **신규** — QA가 돌릴 실패율 재실측 하네스([[task-036-sync-path-measurement]] 방식 재작성) |
 
 #### 근거
 
@@ -159,9 +159,9 @@ eslint 9 · eslint-config-next 16.3.2)을 설치하고 **NFS 쪽 실제 소스�
 cd <NFS>/VoiceVault
 bash scripts/sync-local.sh
 mkdir -p "$HOME/.node-local/voicevault/scripts"
-cp scripts/_measure-sync-paths.ts "$HOME/.node-local/voicevault/scripts/"
+cp scripts/measure-sync-paths.ts "$HOME/.node-local/voicevault/scripts/"
 cd "$HOME/.node-local/voicevault"
-node ./node_modules/.bin/tsx --env-file=.env scripts/_measure-sync-paths.ts
+node ./node_modules/.bin/tsx --env-file=.env scripts/measure-sync-paths.ts
 ```
 
 - DB에서 `status='DONE'`·`resultJson` 있는 Analysis를 전부 읽어 **가장 긴 것 / 가장 짧은 것**을
@@ -188,7 +188,7 @@ node ./node_modules/.bin/tsx --env-file=.env scripts/_measure-sync-paths.ts
 
 Leader가 Linux 호스트(ssh)에서 검증 명령을 실행한 결과 `npm test` 123 suites/1508 passed,
 `npm run lint` 0 errors로 **src 변경 1~3은 전부 그린**이었고, `npm run typecheck`만 exit 2 —
-실패 2건은 전부 신규 하네스 `scripts/_measure-sync-paths.ts`였다. 원인은 Developer 보고대로
+실패 2건은 전부 신규 하네스 `scripts/measure-sync-paths.ts`였다. 원인은 Developer 보고대로
 **스크래치 환경에 `@prisma/client` 생성 타입이 없어 넣었던 우회가 실환경에서 역효과**를 낸 것.
 
 | 실패 | 수정 |
@@ -215,7 +215,7 @@ Leader가 Linux 호스트(ssh)에서 검증 명령을 실행한 결과 `npm test
 Leader 경유로 Reviewer 판정 수령: **src/ 프로덕션 코드는 PASS**(`required` 완화의 안전성은
 `MindMap.dataJson` 유일 쓰기 경로 `mindmap/route.ts:53-59`가 항상 `capMindMapTree`를 거치고
 렌더러 `MindMapTreeView.tsx:13`도 독립적으로 `Array.isArray` 방어를 갖는다는 전수 추적으로 해소).
-지적은 전부 `scripts/_measure-sync-paths.ts`에 몰려 있어 아래 4건만 처리했다 — **src/의 수정 1·2는
+지적은 전부 `scripts/measure-sync-paths.ts`에 몰려 있어 아래 4건만 처리했다 — **src/의 수정 1·2는
 손대지 않았다.**
 
 | 항목 | 조치 |
@@ -234,19 +234,19 @@ Leader 경유로 Reviewer 판정 수령: **src/ 프로덕션 코드는 PASS**(`r
 cd <NFS>/VoiceVault
 bash scripts/sync-local.sh
 mkdir -p "$HOME/.node-local/voicevault/scripts"
-cp scripts/_measure-sync-paths.ts "$HOME/.node-local/voicevault/scripts/"
+cp scripts/measure-sync-paths.ts "$HOME/.node-local/voicevault/scripts/"
 cd "$HOME/.node-local/voicevault"
 
 # 1회차 — 자동 선택. 출력 상단의 analysisId 2개를 받아적는다.
-node ./node_modules/.bin/tsx --env-file=.env scripts/_measure-sync-paths.ts
+node ./node_modules/.bin/tsx --env-file=.env scripts/measure-sync-paths.ts
 
 # 2회차 이후 — 1회차가 고른 것과 같은 입력으로 고정해서 비교
 MEASURE_LONG_ID=<1회차 long analysisId> \
 MEASURE_SHORT_ID=<1회차 short analysisId> \
-node ./node_modules/.bin/tsx --env-file=.env scripts/_measure-sync-paths.ts
+node ./node_modules/.bin/tsx --env-file=.env scripts/measure-sync-paths.ts
 
 # OWNER 외 계정으로 재고 싶을 때만
-MEASURE_USER_EMAIL=<계정 이메일> node ./node_modules/.bin/tsx --env-file=.env scripts/_measure-sync-paths.ts
+MEASURE_USER_EMAIL=<계정 이메일> node ./node_modules/.bin/tsx --env-file=.env scripts/measure-sync-paths.ts
 ```
 
 판정 기준: **전체 실패 0/14**, 그리고 **1차 통과율이 0/14에서 크게 오를 것**(재시도가 사라지면
@@ -297,7 +297,7 @@ QA 하네스 1회 실측(표본은 task-036과 동일) 결과를 Leader가 전�
 > QA. [[task-034-b1-failures]] · [[task-033-b1-device-verification]]에서 "재검증 대기"로 남은
 > 항목(특히 `cite-chip`·`native-select`)을 전부 추려 코드 레벨 확정 가능 여부를 판정했다.
 > **코드 수정 없음** — 판정·분류만 수행. `src/lib/ai/mindmapPrompt.ts`·`src/lib/share/formatter.ts`·
-> `src/lib/ai/__tests__/mindmapPrompt.test.ts`·`scripts/_measure-sync-paths.ts`는 건드리지 않음.
+> `src/lib/ai/__tests__/mindmapPrompt.test.ts`·`scripts/measure-sync-paths.ts`는 건드리지 않음.
 
 #### (A) 코드 레벨 확정 — 4건
 
@@ -368,13 +368,13 @@ Part M 검증용), home-m4-api(M4) 응답성 사전 확인(특히 Ask), Part L5(
 ### Reviewer (2026-09-18)
 
 **감사 대상**: 1번 항목(Developer 구현, 작업트리 미커밋) — `src/lib/ai/mindmapPrompt.ts`·
-`src/lib/share/formatter.ts`·`src/lib/ai/__tests__/mindmapPrompt.test.ts`·`scripts/_measure-sync-paths.ts`.
+`src/lib/share/formatter.ts`·`src/lib/ai/__tests__/mindmapPrompt.test.ts`·`scripts/measure-sync-paths.ts`.
 `npm test`(123/1508 그린)·`npm run lint`(0 errors)는 Leader가 실환경에서 이미 확정했으므로
 재실행하지 않았고, `npm run typecheck`는 Developer가 수정 중이라 대상에서 제외했다(지시 그대로).
 
 **판정: CONDITIONAL PASS** (Critical 0 · High 0 · Medium 2 · Low 2 — 프로덕션 코드(`mindmapPrompt.ts`/
 `formatter.ts`/테스트)는 결함 없이 의도대로 동작한다. 지적은 전부 신규 하네스
-`scripts/_measure-sync-paths.ts`의 측정 타당성·프라이버시 범위에 관한 것이며, QA가 이 하네스의
+`scripts/measure-sync-paths.ts`의 측정 타당성·프라이버시 범위에 관한 것이며, QA가 이 하네스의
 수치를 "task-036 대비 개선 근거"로 그대로 인용하기 전에 아래 2건을 Developer/Leader가 확인·보정할
 것을 조건으로 PASS.
 
@@ -496,9 +496,9 @@ Part M 검증용), home-m4-api(M4) 응답성 사전 확인(특히 Ask), Part L5(
 
 | 우선순위 | 항목 | 대상 |
 |---|---|---|
-| MEDIUM | 하네스 반복 횟수(`RUNS_SHORT`)를 task-036 실제값(3)과 맞추거나 주석을 "축소 측정"으로 정정 | `scripts/_measure-sync-paths.ts` |
+| MEDIUM | 하네스 반복 횟수(`RUNS_SHORT`)를 task-036 실제값(3)과 맞추거나 주석을 "축소 측정"으로 정정 | `scripts/measure-sync-paths.ts` |
 | MEDIUM | 표본이 동적 선택이라 수정 전/후 비교 시 같은 `analysisId`가 선택됐는지 QA가 로그로 확인하도록 QA 지시에 명시 | QA 인수인계 |
-| MEDIUM | 스코프 없는 전체 사용자 스캔 + 콘솔 출력에 대해 "OWNER 전용" 경고 주석 추가 검토 | `scripts/_measure-sync-paths.ts` |
+| MEDIUM | 스코프 없는 전체 사용자 스캔 + 콘솔 출력에 대해 "OWNER 전용" 경고 주석 추가 검토 | `scripts/measure-sync-paths.ts` |
 | LOW | `additionalProperties:false`가 엉뚱한 키를 여전히 거부하는지 확인하는 단위 테스트 1건 추가 권장(선택) | `mindmapPrompt.test.ts` |
 
 **프로덕션 코드(`mindmapPrompt.ts`/`formatter.ts`/테스트) 자체는 위 지적과 무관하게 그대로 QA로
@@ -509,7 +509,7 @@ QA가 하네스 수치를 인용할 때만 고려하면 된다.
 
 **전제**: Leader가 이미 실환경(ssh)에서 `npm run typecheck`(exit 0)·`npm run lint -- src scripts`
 (0 errors)·`npm test`(123 suites/1509 passed, 1 skipped)를 확인해 뒀다. QA는 이를 재실행하지 않고
-Reviewer M1(반복 14회)·M2(analysisId 고정/로그)가 반영된 `scripts/_measure-sync-paths.ts` 실측
+Reviewer M1(반복 14회)·M2(analysisId 고정/로그)가 반영된 `scripts/measure-sync-paths.ts` 실측
 **1회만** 실행했다(LLM 백엔드 직렬 처리로 재실행 시 큐 경합이 측정을 오염시키므로 재실행하지 않음).
 
 #### 하네스 출력 원문
@@ -711,6 +711,277 @@ task-036이 "부수 기대"로만 적었던 것 — *"1차 통과율이 오르�
 마인드맵은 수정 전 중앙값 대비 **1/1.6**, 공유 미리보기는 **1/3.2**로 줄었다.
 
 ---
+
+### Developer — native-select 16px 적용 (2026-09-18)
+
+> Developer. B-1 재검증 (A)의 유일한 미해소 결함 `native-select`(폼 컨트롤 폰트 16px 미만 →
+> iOS Safari 포커스 시 페이지 자동확대)를 사용자 승인에 따라 수정했다. 이번 범위는 `<select>`만.
+
+**상수화 판단**: 인라인 `text-base sm:text-sm`을 11군데에 흩뿌리는 대신
+`src/components/nav/touchTarget.ts`에 상수 2개를 추가하고 각 `<select>`가 참조하게 했다.
+이미 같은 파일이 `TOUCH_TARGET`·`TOUCH_TARGET_ICON`·`TOUCH_TARGET_FIELD`로 "값이 흩어지면 새
+컨트롤이 추가될 때 조용히 어긋난다"는 이유를 명시해 둔 관례가 있어, 같은 이유가 그대로 적용된다.
+원래 `text-xs`였던 조밀한 컨트롤(Ask 스코프 선택, 전사 편집 화자 선택)은 데스크톱 밀도를
+유지해야 해 별도 상수로 분리했다.
+
+- `TOUCH_FIELD_TEXT = 'text-base sm:text-sm'` — 일반 폼 컨트롤(9곳)
+- `TOUCH_FIELD_TEXT_COMPACT = 'text-base sm:text-xs'` — 조밀 컨트롤(2곳)
+
+두 상수 모두 **왜 16px인가**(iOS Safari 자동확대 트리거, Tailwind `text-base` = 1rem = 16px가
+경계선)와 **왜 `sm:` 이상에서 되돌리는가**(자동확대는 iOS Safari 고유 동작이라 `TOUCH_TARGET`의
+"터치 대상 크기는 뷰포트가 아니라 입력 장치의 문제"라는 논거가 적용되지 않는다)를 주석으로 남겼다.
+
+**변경된 `<select>` 11개 / 10개 파일**(`ShareDialog.tsx`가 2개) (전수 grep `<select` 기준, B-1 목록보다 3곳 많다 —
+`FilterFields.client.tsx`·`knowledge/new/page.tsx`·`KnowledgeDetail.client.tsx`·
+`TemplateForm.client.tsx`·`TranscriptEditor.tsx`가 B-1 예시에 없었다):
+
+| 파일 | 개수 | 적용 상수 |
+|---|---|---|
+| `src/app/(main)/recordings/upload/page.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/app/(main)/collections/_components/FilterFields.client.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/app/(main)/knowledge/new/page.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/app/(main)/knowledge/[id]/KnowledgeDetail.client.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/app/(main)/templates/_components/TemplateForm.client.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/components/analysis/ShareDialog.tsx` | 2 | `TOUCH_FIELD_TEXT` |
+| `src/components/recording/AnalysisResultPanel.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/components/recording/NotebookPanel.tsx` | 1 | `TOUCH_FIELD_TEXT` |
+| `src/app/(main)/ask/[threadId]/AskThread.client.tsx` | 1 | `TOUCH_FIELD_TEXT_COMPACT` |
+| `src/components/recording/TranscriptEditor.tsx` | 1 | `TOUCH_FIELD_TEXT_COMPACT` |
+
+**테스트**: 기존 테스트 중 `<select>`의 클래스 문자열을 셀렉터로 잡는 것은 없어(전 테스트에서
+`text-sm`·`text-xs`·`TOUCH_TARGET` 문자열 검색 0건) 깨진 테스트는 없다. 회귀 방어로
+`src/app/(main)/recordings/upload/__tests__/page.test.tsx`에 단언 1건을 추가했다(신규 파일 생성
+아님 — 기존 파일에 케이스 추가). jsdom은 Tailwind를 계산하지 않으므로 실제 px가 아니라
+**클래스 계약**(상수가 `text-base`를 포함하고 `text-sm`/`text-xs`를 기본값으로 갖지 않는지 +
+`<select>`가 그 상수의 클래스를 실제로 갖는지)을 고정한다.
+
+**조사만 하고 수정하지 않은 것** — 16px 미만 `<input>`/`<textarea>`: **40건**(`<input>` 34,
+`<textarea>` 6). `text-sm` 38건·`text-xs` 2건(`TemplateForm.client.tsx:172,196`).
+타입별로는 `text`(기본) 29 · `number` 3 · `date` 2 · `textarea` 6 — 전부 키보드 포커스를 받아
+자동확대 트리거 조건에 걸리는 것들이다(`file`·`checkbox`류는 해당 없음, 실제로 한 건도 없었다).
+파일별: `admin/keys/page.tsx` 5, `TemplateForm.client.tsx` 7, `ContextForm.tsx` 4,
+`FilterFields.client.tsx` 4, `knowledge/new/page.tsx` 3, `KnowledgeDetail.client.tsx` 3,
+`tags/page.tsx` 2, `recordings/upload/page.tsx` 2, 나머지 10개 파일 각 1
+(`notebooks/page.tsx`, `NotebookDetail.client.tsx`, `collections/new/page.tsx`,
+`CollectionDetail.client.tsx`, `search/page.tsx`, `AskThread.client.tsx`,
+`NameForm.client.tsx`, `DataPanel.client.tsx`, `TagPanel.tsx`, `TranscriptEditor.tsx`).
+`<select>`와 달리 이들은 개수가 많고 폼 레이아웃 전반의 시각 밀도에 영향을 주므로 별도 라운드
+판단 재료로만 남긴다. 상수는 이미 있으니 적용 자체는 기계적이다.
+
+**검증 미실행**: 로컬(macOS/NFS)에 `node_modules`가 없어 `typecheck`/`test`/`lint`를 돌리지
+못했다. 실환경(`ssh home_ubuntu`) 검증은 Leader가 수행. 커밋하지 않고 작업트리에 남겨 뒀다.
+
+#### 2차 수정 — Reviewer CONDITIONAL PASS 대응 (M1·M2·L1)
+
+1차 구현(`text-base sm:text-sm`)은 실환경 검증을 통과했으나(typecheck 0 · lint 0 · 123 suites /
+1,512 passed) Reviewer가 MEDIUM 2건을 지적해 다음과 같이 고쳤다.
+
+**M1 — 게이팅 기준을 뷰포트 폭에서 입력 장치로 교체**. `sm:`은 min-width 640px인데 iPhone
+가로 모드가 844~932px라, 세로에서 16px이던 셀렉트가 가로로 돌리면 14px가 되어 자동확대가
+되살아난다 — 주석에 적은 논거("자동확대는 입력 장치의 문제")와 구현(폭 게이팅)이 어긋나 있었다.
+Leader가 제시한 두 안 중 **`[@media(hover:hover)]` 임의 변형**을 택했다:
+
+- `TOUCH_FIELD_TEXT = 'text-base [@media(hover:hover)]:text-sm'`
+- `TOUCH_FIELD_TEXT_COMPACT = 'text-base [@media(hover:hover)]:text-xs'`
+
+**전 구간 `text-base`(대안 B)가 아니라 이쪽을 택한 근거**: 이 변형은 **실패 방향이 안전하다**.
+Tailwind v4 빌드가 이 임의 변형을 생성하지 못하는 최악의 경우에도 남는 값은 `text-base`뿐이라
+결과가 정확히 대안 B(전 구간 16px)와 같아진다 — 즉 "동작하지 않으면 결함이 되살아나는" 종류의
+영리함이 아니다. 반면 성공하면 데스크톱 시각 밀도(14px/12px)를 그대로 지킨다. 프로젝트는
+Tailwind v4(`@tailwindcss/postcss` ^4, `globals.css`의 `@import "tailwindcss"`)이고 상수가
+평문 클래스 문자열이라 v4 소스 스캔에 그대로 잡힌다(`TOUCH_TARGET_FIELD`의 `min-h-11`이 같은
+방식으로 이미 동작 중). 이 "실패해도 구멍이 없다"는 근거를 상수 주석에도 남겼다.
+→ **데스크톱 밀도가 1차 검증 때와 달라 보이는지는 실환경 빌드에서 확인 필요**(육안 1회면 충분:
+마우스 있는 브라우저에서 셀렉트 글자가 14px로 보이면 변형이 생성된 것이다).
+
+**M2 — 회귀 방어를 소스 레벨 전수 검사로 확장**. 1차의 렌더 단언은 업로드 화면 1곳만 막았다.
+`src/components/nav/__tests__/MainNav.test.tsx`에 `describe('touchTarget — 네이티브 select
+폰트 크기 전수 검사')` 1건을 추가해, `src/` 전체 `.tsx`를 훑어 **모든 `<select>` 여는 태그가
+`TOUCH_FIELD_TEXT`/`TOUCH_FIELD_TEXT_COMPACT` 중 하나를 참조하는지** 검사한다. 새로 추가되는
+select도 자동으로 걸린다. 여는 태그 끝은 속성 안의 화살표 함수(`=>`)와 구분해야 해서 이 코드베이스
+포매팅 관례대로 "제 줄에 혼자 있는 `>`"로 판정하고, 스캔이 고장 나 0건을 훑고 통과하는 일을 막으려
+`checked >= 11` 하한도 함께 단언한다. 파일을 `nav/__tests__`에 둔 이유는 `touchTarget.ts`가 그
+디렉터리 소유이기 때문(신규 테스트 파일 생성 아님 — 기존 파일에 describe 추가).
+1차의 업로드 렌더 단언은 Leader 지시대로 그대로 뒀다(상수 자체의 계약 + 실제 렌더 결과 검증).
+동일 스캔 로직을 파이썬으로 재현해 현재 소스에서 `checked=11, offenders=[]`임을 미리 확인했다
+(로컬에서 jest는 여전히 실행 불가).
+
+**L1 — 이력서 표기 정정**: "11개 / 11개 파일" → **11개 select / 10개 파일**(`ShareDialog.tsx` 2개).
+
+`<input>`/`<textarea>` 40건은 지시대로 계속 손대지 않았다.
+
+### Reviewer — native-select 16px (2026-09-18)
+
+> Reviewer. `cb182cc`(task-037 1번, mindmap·share JSON 지시문)는 이미 커밋됐으므로 감사 대상에서
+> 제외 — 작업트리에 남은 native-select 16px 변경(`touchTarget.ts` + 11개 `<select>` + 회귀 테스트
+> 1건)만 감사했다. `npm run typecheck`/`lint`/`test`는 Leader가 실환경에서 이미 실행·통과 확인했다고
+> 전달받아 재실행하지 않았다(로컬에 `node_modules` 없음).
+
+**판정: CONDITIONAL PASS**
+
+#### 1. 전수성 — 문제 없음
+
+`grep -rn "<select" src`로 전수 재확인: 11개 `<select>` / 10개 파일, 전부 `TOUCH_FIELD_TEXT` 또는
+`TOUCH_FIELD_TEXT_COMPACT`를 참조하도록 바뀌어 있다. `react-select`/`Listbox`/`Combobox` 등 대체
+위젯, `createElement('select')` 동적 생성, 조건부 렌더 안의 select도 별도로 찾아봤으나 없다 —
+프로젝트의 모든 드롭다운은 네이티브 `<select>`뿐이다. 놓친 항목 없음.
+
+- LOW — Developer 로그(715행 근방)의 "**변경된 `<select>` 11개 / 11개 파일**"이라는 표기는 오기다.
+  바로 아래 표가 10개 파일(그중 `ShareDialog.tsx`만 2개)임을 보여준다 — 코드는 맞고 기록만 틀렸다.
+  vault 이력서 정확성을 위해 "11개 셀렉트 / 10개 파일"로 정정 권고.
+
+#### 2. `sm:` 되돌림의 타당성 — MEDIUM (추측, 미검증)
+
+`touchTarget.ts`의 새 주석은 "자동확대는 iOS Safari 고유 동작이고 `TOUCH_TARGET`의 '입력 장치의
+문제'라는 논거가 적용되지 않는다"고 스스로 적어 놓고도, 실제 구현은 여전히 **뷰포트 폭**(`sm:`
+= min-width 640px, 이 프로젝트에 `tailwind.config`가 없어 v4 기본값)을 게이팅 조건으로 쓴다.
+iPad(세로 768px~, 가로 1024px~)는 640px를 넘으므로 `sm:` 구간에 들어가 `text-sm`(14px)로 되돌아가는데,
+iOS Safari의 포커스 자동확대는 (내 조사로는) 화면 폭이 아니라 **터치 기반 텍스트 입력 + 계산된
+폰트 크기 16px 미만**으로 트리거되는 것으로 알려져 있고, 이는 데스크톱 Safari에는 없는 동작이지만
+iPadOS Safari에는 일반적으로 존재한다(단, iPadOS "요청 데스크톱 웹 사이트" 설정이 기본 On인
+기기·버전에서는 데스크톱 뷰포트로 렌더돼 동작이 달라질 수 있다는 보고도 있어 기기·설정 의존적이다).
+**이 부분은 실기기 검증 없이는 확정할 수 없는 추측이다.** 그러나 코드 내 주석의 자체 논거
+("뷰포트가 아니라 입력 장치 문제")와 실제 구현("뷰포트 폭으로 게이팅")이 논리적으로 어긋난다는
+점은 코드만으로도 확인되는 사실이다 — 이 모순 자체가 지적 대상이다.
+
+- 권고: B-1 "(B) 사용자 확인 필요" 표에 "iPad Safari에서 `sm:` 구간 진입 시(가로/세로 모두) 노트북
+  선택 드롭다운 포커스가 여전히 페이지를 확대시키는지" 항목을 추가해 `native-select`를 "완전
+  해소"가 아니라 "iPhone 폭에서는 해소, iPad 폭은 미검증"으로 재분류할 것.
+- 대안: 확대 방지가 목적이라면 `sm:` 되돌림 자체를 없애고 항상 16px를 쓰거나(시각 밀도 손실은
+  미미), 뷰포트 폭 대신 `@media (hover: hover) and (pointer: fine)`처럼 실제 입력장치를 게이팅
+  조건으로 쓰는 방법이 더 주석의 논거와 일치한다.
+
+#### 3. 상수화 위치 — LOW (경미한 개념 혼입, 차단 사유 아님)
+
+`touchTarget.ts`는 파일 서두 주석상 "터치 **타깃 크기**"(높이/너비)가 책임인데, 이번에 추가된
+2개 상수는 **폰트 크기**(iOS 자동확대 방지)를 다룬다 — 파일의 원래 관심사와 정확히 일치하지는
+않는다. 다만 Developer가 새 주석에서 이 차이를 명시적으로 인지하고 설명해 뒀고(28~44행), 상수 2개만
+을 위해 별도 파일을 만드는 것도 과할 수 있어 — 차단할 사유는 아니고 네이밍(`TOUCH_TARGET_*` vs
+`TOUCH_FIELD_TEXT*`)으로 구분되는 점도 완화 요인이다. `_COMPACT` 분리(9곳 vs 2곳)는 Ask 스코프
+선택·전사 화자 선택이 실제로 조밀한 UI라는 근거가 있어 타당한 분리로 판단한다.
+
+#### 4. 시각 회귀 위험 — 코드 검토로는 문제 없음, 육안 확인 권고
+
+`ShareDialog.tsx`(209, 282행)의 두 select는 `flex flex-col` 라벨 안에서 단독 줄을 차지해 폭
+640px 이하에서도 다른 요소와 나란히 정렬될 일이 없다. `AskThread.client.tsx`(308행)는
+`flex items-center` 행 안에 있지만 `items-center`가 수직 정렬을 흡수하고, 애초에
+`TOUCH_TARGET_FIELD`(`min-h-11`=44px)가 이미 14→16px 폰트 차이보다 훨씬 큰 높이를 강제하고
+있어 행 높이가 크게 흔들릴 가능성은 낮다. `TranscriptEditor.tsx`(181행)는 `self-start`로
+독립된 줄이라 정렬 파트너가 없다. 코드상 레이아웃이 깨지는 지점은 못 찾았으나, 이 판단은 실제
+렌더링(폰트 실측 폭)을 보지 못한 상태의 코드 추론이므로 QA 단계에서 375px 폭 기준 육안 확인을
+권고한다(특히 `ShareDialog`처럼 모달 폭이 좁은 화면).
+
+#### 5. 회귀 단언의 실효성 — MEDIUM
+
+`recordings/upload/__tests__/page.test.tsx`에 추가된 테스트는 (a) `TOUCH_FIELD_TEXT` 상수
+자체가 `text-base`를 포함하고 `text-sm`/`text-xs`로 시작하지 않는지, (b) `/recordings/upload`
+페이지의 그 select가 실제로 그 상수의 클래스를 갖는지를 고정한다. jsdom이 Tailwind를 계산하지
+않는 제약상 **클래스 계약**만 지키는 것은 맞는 접근이나, (a) 검증 덕분에 상수 자체가 되돌아가면
+**11개 select 전부**에 대해 빨간불이 되지만, (b) 검증은 "누군가 특정 select의 className에서
+상수 참조를 빼고 `text-sm`을 하드코딩으로 되돌리는" 회귀는 **`recordings/upload` 한 곳만** 잡고
+나머지 9개 select(사실상 10개 — `ShareDialog` 2곳 포함)는 무방비다. 상수 자체 회귀는 전수 방어,
+개별 select의 참조 누락은 1/11만 방어 — 절반의 방어망이다.
+
+- 권고: 모든 select를 순회하며 `TOUCH_FIELD_TEXT`(또는 `_COMPACT`)를 실제로 쓰는지 검증하는
+  가벼운 정적 검사(예: 각 select 렌더 테스트에 한 줄 assertion 추가, 또는 `grep` 기반 lint 규칙)를
+  추가하면 좁힐 수 있다. 이번 라운드를 막을 정도는 아니라고 판단해 MEDIUM으로 유지한다.
+
+#### 6. 범위 준수 — 문제 없음
+
+`git diff --stat`에 `src/lib/ai/*`·`src/lib/share/*`·`scripts/*` 경로가 전혀 나타나지 않아
+task-037 1번(이미 커밋된 mindmap·share 수정) 영역을 건드리지 않았음을 확인했다. `<input>`/
+`<textarea>` diff도 전수 확인했으나 추가된 줄에 `<input`/`<textarea` 패턴이 전혀 없어 — Developer
+로그의 "40건은 조사만 하고 수정하지 않았다"는 진술과 diff가 일치한다.
+
+#### Developer 조치 항목 정리
+
+1. (MEDIUM) `sm:` 되돌림이 iPad Safari(폭 640px 이상)에서 자동확대를 재유발하지 않는지 실기기로
+   확인 — 확인 전까지 B-1 표의 `native-select`를 "iPhone 폭 해소 확정, iPad 폭 미검증"으로 정정.
+   확인 결과 iPad에서도 재현되면 `sm:` 되돌림 자체를 재검토(§2 대안 참고).
+2. (MEDIUM) 회귀 테스트를 `recordings/upload` 1곳에서 11개 select 전체(또는 최소한 그룹 대표
+   샘플)로 확장 — 개별 select의 상수 참조 누락을 잡을 수 있도록.
+3. (LOW) vault 이력서 715행 근방 "11개 / 11개 파일" 표기를 "11개 셀렉트 / 10개 파일"로 정정.
+
+Critical 0 / High 0 / Medium 2 / Low 2 — 기준상 PASS 문턱(Critical 0 + High ≤1)은 넘지만, §2의
+모순(주석 논거와 구현 불일치)이 이번 수정의 존재 이유(iOS 자동확대 방지) 자체를 부분적으로
+무력화할 수 있는 미검증 가정이라 QA 단계 진입 전에 최소 항목 1(실기기 확인)은 짚고 넘어가길
+권고해 CONDITIONAL PASS로 판정한다.
+
+
+### 배포 검증 (2026-09-18)
+
+`cb182cc` 커밋 후 실제 배포까지 마치고 **라이브 코드로 재확인**했다.
+
+- `git config core.filemode false` 적용 — NFS 마운트가 만들던 `mode 100644 => 100755` **283건**이
+  커밋에 딸려 들어가는 것을 막았다. 커밋은 실제 변경 11개 파일만 담았다.
+- `npm run build` **exit 0** → `pm2 restart voicevault` → `status=online`, `/login` **200**.
+- **재기동된 라이브 코드로 하네스 재실행**: 실패 **0/14** · 1차 통과 **14/14** · 전 호출 `calls=1`.
+  수정 전 상태(실패 4/14 · 1차 통과 0/14)와 대비된다. 표본은 동일 고정.
+
+> 커밋 자체는 다른 세션이 09:00:18에 먼저 만들었다(`cb182cc`, 코드 4 + vault 7 = 11개 파일).
+> 내용이 완전하고 모드비트 오염도 없어 그대로 사용했다.
+
+### QA — native-select 16px (2026-09-18)
+
+Developer가 Reviewer CONDITIONAL PASS의 M1(게이팅을 `sm:`→`[@media(hover:hover)]`로 교체)·M2
+(11개 select 전수 회귀 테스트)·L1(이력서 표기 정정)을 반영한 작업트리 diff를 실행 검증했다.
+`npm typecheck/lint/test/build`는 Leader가 이미 실환경(ssh `home_ubuntu`)에서 통과 확인했으므로
+재실행하지 않았고, 이번 QA는 **M2 단언의 실효성**(뮤테이션 테스트)과 **전수성**을 직접 실증했다.
+
+**판정: PASS**
+
+1. **뮤테이션 (a) — select 1곳에서 상수 참조 제거** (`AskThread.client.tsx`의
+   `${TOUCH_FIELD_TEXT_COMPACT}` → `text-xs`로 되돌림) →
+   `MainNav.test.tsx`의 소스 전수 스캔 테스트가 **FAIL**:
+   ```
+   ✕ src/의 모든 <select>가 TOUCH_FIELD_TEXT(_COMPACT)를 참조한다
+   - Array []
+   + Array ["app/(main)/ask/[threadId]/AskThread.client.tsx (offset 10653)"]
+   ```
+   원복 후 재실행 → 16/16 PASS 확인.
+
+2. **뮤테이션 (b) — `touchTarget.ts`의 `TOUCH_FIELD_TEXT`를 `'text-sm'`으로 되돌림** →
+   `recordings/upload/__tests__/page.test.tsx`의 상수 계약 테스트가 **FAIL**:
+   ```
+   ✕ native-select — 셀렉트는 모바일에서 16px 이상(text-base) 폰트를 쓴다
+   Expected value: "text-base"
+   Received array: ["text-sm"]
+   ```
+   (참고: M2의 소스 스캔 테스트는 "상수를 참조하는가"만 검사하므로 이 뮤테이션은 걸지 않는다 —
+   상수의 **값**은 별도로 이 계약 테스트가 지킨다. 두 테스트가 서로 다른 축을 담당해 상호보완.)
+   원복 후 재실행 → 23/23 PASS(두 스위트 합산) 확인.
+
+   두 뮤테이션 모두 원복 완료. `git --no-pager diff --stat`로 대조한 결과 작업트리는 뮤테이션
+   전(Developer가 남긴 diff)과 완전히 동일 — `AskThread.client.tsx` 4줄(+2/-2), `touchTarget.ts`
+   25줄(+25) 그대로.
+
+3. **전수성 재확인** — `grep -rn '<select' src --include='*.tsx' | grep -v __tests__` → **11개**
+   (`recordings/upload/page.tsx`, `templates/_components/TemplateForm.client.tsx`,
+   `collections/_components/FilterFields.client.tsx`, `knowledge/new/page.tsx`,
+   `knowledge/[id]/KnowledgeDetail.client.tsx`, `ask/[threadId]/AskThread.client.tsx`,
+   `recording/TranscriptEditor.tsx`, `recording/AnalysisResultPanel.tsx`,
+   `recording/NotebookPanel.tsx`, `analysis/ShareDialog.tsx`×2). `TOUCH_FIELD_TEXT` 계열을
+   참조하는 파일 수는 **10개** — `ShareDialog.tsx` 1개 파일에 select 2개가 몰려 있어
+   11개/10개로 정확히 일치. L1 정정 표기와 부합. 어긋남 없음.
+
+4. **범위 준수** — diff에 `<input>`/`<textarea>` 변경 없음(select 태그와 그 import 줄만 변경).
+   `src/lib/ai/*`·`src/lib/share/*`는 diff에 등장하지 않음. 스코프 이탈 없음.
+
+5. **부수 변경 확인**
+   - `scripts/_measure-sync-paths.ts` → `scripts/measure-sync-paths.ts` 이름 변경: 코드상
+     남은 참조(`scripts/`, `agent-vault/`, `package.json`) 검색 결과 `_measure-sync-paths`를
+     실제로 가리키는 곳은 없고, `task-036-sync-path-measurement.md:163`·`20-Log/2026-09-09.md:9`
+     2건만 남아 있는데 둘 다 **그 라운드 당시의 임시 파일명을 가리키는 역사 기록**이라 지침대로
+     그대로 두는 것이 맞다.
+   - `sync-local.sh`의 `scripts/` 미러링 + `package.json`의 `measure:sync` 스크립트: 실행해
+     확인함 — `bash scripts/sync-local.sh` 동기화 완료 로그 → 표본 스코프(`role=OWNER · 후보
+     8건`) 및 선택된 `analysisId`(long/short 각 1건) 출력 → LLM 호출 시작(`[mindmap/long(자동)
+     #1] OK …`)까지 확인 후 `timeout 60`으로 중단(LLM 14회 호출을 끝까지 돌리지 않음, 지침 준수).
+     정상 동작.
+
+**결론**: Reviewer M1·M2·L1 모두 실측으로 확인됐고, M2 단언은 뮤테이션 2건 모두에서 의도대로
+회귀를 잡는다(단, 값 자체의 회귀는 별도 계약 테스트가 담당 — 위 (b) 참고). Critical/High 결함
+없음. 부수 변경(스크립트 승격·measure:sync)도 이상 없음. **Leader에게 Pass 보고.**
 
 ## 최종 요약
 

@@ -32,6 +32,13 @@ cp "$PROJECT_ROOT/next-env.d.ts" "$LOCAL_ROOT/next-env.d.ts"
 # 돌리려면 설정 파일도 여기 있어야 한다(다른 루트 설정 파일과 동일 원칙).
 cp "$PROJECT_ROOT/jest.config.js" "$LOCAL_ROOT/jest.config.js"
 
+# task-037에서 `scripts/measure-sync-paths.ts`(동기 LLM 경로 실패율 실측 도구)를 정식 도구로
+# 승격하면서 추가. 이 스크립트들은 `@/` alias를 쓰고 node_modules가 필요해 **미러 안에서**
+# 돌아야 하는데, 여기서 옮겨주지 않으면 실행할 때마다 수동 `cp` 한 단계가 끼어든다(실제로
+# task-037 진행 중에 그 단계가 문서에 박제될 뻔했다). src/·public/과 같은 원칙으로 동기화한다 —
+# NFS 쪽 scripts/가 편집 대상이고 여기는 실행 전용 미러다.
+rsync -a --delete "$PROJECT_ROOT/scripts/" "$LOCAL_ROOT/scripts/"
+
 # package.json/.npmrc은 의존성이 바뀔 때만 갱신하면 되지만(→ `npm install`을 node-local에서
 # 다시 돌려야 함), 매번 복사해도 비용이 작고 드리프트를 원천 차단하므로 함께 갱신한다.
 # node_modules 자체는 절대 건드리지 않는다(npm install은 별도로 node-local에서 수행).

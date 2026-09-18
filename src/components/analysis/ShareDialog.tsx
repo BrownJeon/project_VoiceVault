@@ -6,7 +6,7 @@
  * 포맷팅에 쓸지는 사용자가 드롭다운으로 고른다.
  */
 import { useEffect, useState } from 'react'
-import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 export interface ShareDialogAnalysisOption {
   id: string
@@ -207,7 +207,7 @@ export default function ShareDialog({
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-fg-muted">공유할 분석 결과</span>
             <select
-              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
               value={analysisId}
               onChange={(e) => {
                 setAnalysisId(e.target.value)
@@ -280,7 +280,7 @@ export default function ShareDialog({
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-fg-muted">만료일</span>
             <select
-              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+              className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
               value={expiresInDays}
               onChange={(e) => setExpiresInDays(e.target.value as typeof expiresInDays)}
             >

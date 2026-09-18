@@ -12,6 +12,8 @@ import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import '@testing-library/jest-dom'
 import MainNav from '../MainNav.client'
+import fs from 'node:fs'
+import path from 'node:path'
 
 jest.mock('next/link', () => {
   const MockLink = ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
@@ -256,5 +258,55 @@ describe('MainNav', () => {
       // 즉, 이 테스트는 "복귀하지 않는" 동작을 명시적으로 고정한다.
       expect(document.activeElement).not.toBe(hamburger)
     })
+  })
+})
+
+/**
+ * task-037 native-select (Reviewer M2) — **소스 레벨 전수 고정**.
+ *
+ * `src/` 어딘가에 `<select>`가 새로 추가되면서 폰트 크기 상수 참조를 빠뜨리면, 그 화면만
+ * 조용히 16px 미만으로 돌아가 iOS Safari 자동확대가 되살아난다. 렌더 테스트는 그 화면에
+ * 테스트가 있을 때만 잡아내므로(업로드 화면 1곳뿐), 여기서는 **소스를 직접 훑어** 모든
+ * `<select>` 여는 태그가 두 상수 중 하나를 참조하는지 검사한다. 새로 추가되는 select도
+ * 자동으로 걸린다. 이 파일에 둔 이유는 `touchTarget.ts`가 이 디렉터리 소유이기 때문이다.
+ */
+describe('touchTarget — 네이티브 select 폰트 크기 전수 검사', () => {
+  test('src/의 모든 <select>가 TOUCH_FIELD_TEXT(_COMPACT)를 참조한다', () => {
+    const SRC = path.resolve(__dirname, '../../..') // src/
+
+    function walk(dir: string, out: string[] = []): string[] {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          if (entry.name === '__tests__' || entry.name === 'node_modules') continue
+          walk(full, out)
+        } else if (entry.name.endsWith('.tsx')) {
+          out.push(full)
+        }
+      }
+      return out
+    }
+
+    const offenders: string[] = []
+    let checked = 0
+
+    for (const file of walk(SRC)) {
+      const src = fs.readFileSync(file, 'utf8')
+      for (const m of src.matchAll(/<select\b/g)) {
+        // 여는 태그의 끝(`>`)은 속성값 안의 화살표 함수(`=>`)와 구분해야 하므로, 이 코드베이스의
+        // 포매팅 관례대로 "제 줄에 혼자 있는 `>`"를 태그 끝으로 본다. 못 찾으면 넉넉히 800자.
+        const rest = src.slice(m.index)
+        const end = rest.search(/\n\s*>/)
+        const openTag = rest.slice(0, end === -1 ? 800 : end)
+        checked += 1
+        if (!/TOUCH_FIELD_TEXT(_COMPACT)?\b/.test(openTag)) {
+          offenders.push(`${path.relative(SRC, file)} (offset ${m.index})`)
+        }
+      }
+    }
+
+    expect(offenders).toEqual([])
+    // 스캔 자체가 고장 나(경로 오류 등) 0건을 훑고 통과하는 일을 막는다.
+    expect(checked).toBeGreaterThanOrEqual(11)
   })
 })

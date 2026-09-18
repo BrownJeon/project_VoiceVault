@@ -32,7 +32,7 @@ import ExportButtons from '@/components/analysis/ExportButtons'
 import MindMapPanel from '@/components/analysis/MindMapPanel'
 import ShareDialog from '@/components/analysis/ShareDialog'
 import MindMapTreeView, { type MindMapTreeNode } from '@/components/analysis/MindMapTreeView'
-import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 /** 정체 안내에 쓰는 "N분" — 숫자를 손으로 적지 않고 임계에서 파생시킨다. `LLM_MAX_TIMEOUT_MS`가
  *  바뀌면 임계와 문구가 함께 따라온다(라운드 C가 상수를 파생식으로 만든 것과 같은 이유).
@@ -268,7 +268,7 @@ export default function AnalysisResultPanel({
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-fg-muted">템플릿 선택</span>
           <select
-            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+            className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
             value={effectiveSelectedId}
             onChange={(e) => setSelectedId(e.target.value)}
           >

@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import SourceTypeBadge from '@/components/knowledge/SourceTypeBadge'
 import BackLink from '@/components/nav/BackLink'
-import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 interface TagItem {
   id: string
@@ -226,7 +226,7 @@ export default function KnowledgeDetail({ id }: { id: string }) {
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-medium text-fg-muted">노트북 (선택)</span>
               <select
-                className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+                className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
                 value={notebookId}
                 onChange={(e) => setNotebookId(e.target.value)}
               >

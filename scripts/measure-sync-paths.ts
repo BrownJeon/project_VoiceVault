@@ -41,9 +41,9 @@
  *   cd <NFS>/VoiceVault
  *   bash scripts/sync-local.sh
  *   mkdir -p "$HOME/.node-local/voicevault/scripts"
- *   cp scripts/_measure-sync-paths.ts "$HOME/.node-local/voicevault/scripts/"
+ *   cp scripts/measure-sync-paths.ts "$HOME/.node-local/voicevault/scripts/"
  *   cd "$HOME/.node-local/voicevault"
- *   node ./node_modules/.bin/tsx --env-file=.env scripts/_measure-sync-paths.ts
+ *   node ./node_modules/.bin/tsx --env-file=.env scripts/measure-sync-paths.ts
  *
  * 환경변수(전부 선택):
  *   MEASURE_USER_EMAIL  표본을 이 계정의 녹음으로 한정(기본: `User.role === 'OWNER'` 계정)

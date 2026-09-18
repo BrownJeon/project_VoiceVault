@@ -18,7 +18,7 @@
 import { useState } from 'react'
 import type { TranscriptViewerSegment, TranscriptViewerSpeaker } from './TranscriptViewer'
 import { SEGMENT_ROW, SEGMENT_META } from './segmentLayout'
-import { TOUCH_TARGET, TOUCH_TARGET_ICON, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_ICON, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT_COMPACT } from '@/components/nav/touchTarget'
 
 export interface EditableTranscriptSegment extends TranscriptViewerSegment {
   /** 사람이 정정한 시각(ISO 문자열). null/undefined면 STT 원문 그대로. */
@@ -180,7 +180,7 @@ export default function TranscriptEditor({
                 />
                 <select
                   aria-label="화자"
-                  className={`${TOUCH_TARGET_FIELD} self-start rounded-md border border-border px-2 text-xs`}
+                  className={`${TOUCH_TARGET_FIELD} self-start rounded-md border border-border px-2 ${TOUCH_FIELD_TEXT_COMPACT}`}
                   value={draftSpeakerId}
                   onChange={(e) => setDraftSpeakerId(e.target.value)}
                 >

@@ -31,7 +31,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import BackLink from '@/components/nav/BackLink'
-import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT_COMPACT } from '@/components/nav/touchTarget'
 
 /** 진행 중 답변을 확인하는 주기. `RecordingDetail.client.tsx`의 `POLL_MS`와 같은 값을 쓴다 —
  *  같은 성격의 "서버가 채워 줄 행을 기다리는" 폴링이라 서로 다를 이유가 없다. */
@@ -306,7 +306,7 @@ export default function AskThread({ threadId }: { threadId: string }) {
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         <span className="shrink-0">검색 범위</span>
         <select
-          className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border px-2 text-xs sm:flex-none`}
+          className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border px-2 ${TOUCH_FIELD_TEXT_COMPACT} sm:flex-none`}
           value={scope.type === 'ALL' ? 'ALL' : scope.id}
           onChange={(e) => {
             const v = e.target.value

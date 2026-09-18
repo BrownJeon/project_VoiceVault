@@ -6,7 +6,7 @@
  * 와 짝을 이룬다). 라우트 파일이 아니므로 `_components/` 아래 둔다.
  */
 import { useEffect, useState } from 'react'
-import { TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 export interface FilterFormValue {
   tagIds: string[]
@@ -141,7 +141,7 @@ export default function FilterFields({ value, onChange }: { value: FilterFormVal
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium text-fg-muted">노트북 (선택)</span>
         <select
-          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
           value={value.notebookId}
           onChange={(e) => onChange({ ...value, notebookId: e.target.value })}
         >

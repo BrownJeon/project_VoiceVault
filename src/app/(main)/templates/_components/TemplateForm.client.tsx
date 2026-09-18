@@ -14,7 +14,7 @@
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { buildSchemaFromFields, newField, schemaToFields, type FieldEntry, type FieldType } from './schemaFields'
-import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 export interface TemplateFormValues {
   name: string
@@ -213,7 +213,7 @@ export default function TemplateForm({
                   disabled={readOnly}
                 />
                 <select
-                  className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-2 text-sm disabled:bg-surface-muted disabled:text-fg-subtle`}
+                  className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-2 ${TOUCH_FIELD_TEXT} disabled:bg-surface-muted disabled:text-fg-subtle`}
                   value={f.type}
                   onChange={(e) => updateField(f.key, { type: e.target.value as FieldType })}
                   disabled={readOnly}

@@ -27,3 +27,28 @@ export const TOUCH_TARGET_ICON = 'inline-flex items-center justify-center min-h-
  * 달라진다. 기본 `inline-block`이 이미 `min-height`를 존중하므로 flex 정렬이 필요 없다.
  */
 export const TOUCH_TARGET_FIELD = 'min-h-11'
+
+/**
+ * 네이티브 폼 컨트롤의 **모바일 폰트 크기 16px 보장** — task-037 B-1 재검증(native-select).
+ *
+ * **왜 16px인가**: iOS Safari는 폰트가 16px 미만인 폼 컨트롤에 포커스가 가면 페이지를 자동으로
+ * 확대한다(그리고 확대된 채로 남아 이후 조작이 전부 불편해진다). 정확히 16px 이상이면 확대가
+ * 일어나지 않는다 — Tailwind 기본값으로 `text-base`(1rem = 16px)가 경계선이고 `text-sm`(14px)·
+ * `text-xs`(12px)는 모두 트리거 조건에 걸린다.
+ *
+ * **왜 `sm:`(뷰포트 폭)이 아니라 `hover:hover`(입력 장치)로 되돌리는가** — 1차 구현은
+ * `sm:text-sm`이었으나 Reviewer M1에서 구멍이 확인됐다: `sm:`은 min-width 640px인데 **iPhone
+ * 가로 모드가 844~932px**라, 세로에서는 16px이던 셀렉트가 가로로 돌리면 14px가 되어 자동확대가
+ * 되살아난다. "어떤 화면에서는 되고 어떤 화면에서는 안 된다"는 상태는 아예 안 고친 것보다
+ * 진단이 어렵다. 자동확대는 뷰포트 폭이 아니라 **입력 장치**의 문제이므로 게이팅도 입력 장치로
+ * 한다 — `(hover: hover)`는 정밀 포인터(마우스·트랙패드)가 있는 환경에서만 참이라, 터치 기기는
+ * 폭과 무관하게 16px를 유지하고 데스크톱만 원래 밀도로 돌아간다.
+ *
+ * **이 선택이 안전한 이유**: 만에 하나 이 임의 변형(Tailwind v4 arbitrary variant)이 빌드에서
+ * 생성되지 않더라도 남는 값은 `text-base` — 즉 전 구간 16px이라 **결함이 되살아나는 방향의
+ * 실패는 없다**(데스크톱이 2px 커질 뿐). 그래서 폭 게이팅과 달리 이쪽은 실패해도 구멍이 없다.
+ */
+export const TOUCH_FIELD_TEXT = 'text-base [@media(hover:hover)]:text-sm'
+
+/** 조밀한 보조 컨트롤(원래 `text-xs`였던 곳) — 마우스가 있는 환경에서만 12px로 되돌린다. */
+export const TOUCH_FIELD_TEXT_COMPACT = 'text-base [@media(hover:hover)]:text-xs'

@@ -16,7 +16,7 @@
  * 남아 있으면 아직 저장하지 않은 선택을 저장된 것으로 오인시킨다(task-030 §4).
  */
 import { useEffect, useState } from 'react'
-import { TOUCH_TARGET, TOUCH_TARGET_FIELD } from '@/components/nav/touchTarget'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT } from '@/components/nav/touchTarget'
 
 export interface NotebookPanelOption {
   id: string
@@ -95,7 +95,7 @@ export default function NotebookPanel({ recordingId, initialNotebookId, onSaved 
       <label className="flex flex-col gap-1 text-sm">
         <span className="sr-only">노트북 선택</span>
         <select
-          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 text-sm`}
+          className={`${TOUCH_TARGET_FIELD} rounded-md border border-border px-3 ${TOUCH_FIELD_TEXT}`}
           value={notebookId}
           disabled={saving}
           onChange={(e) => {

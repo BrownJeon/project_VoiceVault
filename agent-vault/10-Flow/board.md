@@ -33,7 +33,7 @@ tags:
   (`FORMAT_SCHEMA`도 `additionalProperties: false`다). 지금 qwen에서는 1차 통과 7/7이라 **건드리지 않는다** —
   검증된 것을 근거 없이 바꾸지 않는다는 이 라운드 원칙 그대로다. 다만 마인드맵이 노드에 `id`를 붙여
   전 노드가 걸렸던 것과 **같은 자리**라, 모델이 바뀌면 재발할 수 있다.
-  **착수 조건: `AI_API_MODEL` 교체.** 그때 분석 경로만 e2e 하지 말고 `scripts/_measure-sync-paths.ts`로
+  **착수 조건: `AI_API_MODEL` 교체.** 그때 분석 경로만 e2e 하지 말고 `scripts/measure-sync-paths.ts`로
   **마인드맵·공유·추천까지 함께** 재실측할 것 — [[task-034-b1-failures]]가 모델을 바꾸며 분석 경로만
   검증해서 이 결함이 숨었던 공백이 정확히 그것이다.
 
@@ -73,6 +73,13 @@ tags:
   MEMBER 시나리오용 보조 Google 계정·초대코드, M4 응답성 사전 확인, L5는 최종 제출 금지).
 
 ## Doing
+
+- **task-038 전사 교정(Proofread) — 사용자 승인된 계획 실행 중** 🔵
+  → [[task-038-transcript-proofread]] (계획서 `~/.claude/plans/hidden-plotting-gray.md`)
+  녹음 상세 "전사 결과" 헤딩 옆 `[교정]` → LLM 묶음 검출 → 체크박스 일괄 적용.
+  단가 `LLM_PROOFREAD` 묶음당 1 VVT, 환불은 전액이되 **연속 3회 상한**.
+  진행: Analyst(프롬프트·묶음예산·오검출억제) → Developer(P0~P4) → Reviewer → QA → Leader.
+  **승인 게이트 2개**: `prisma db push`(라이브 DB) · pm2 재기동 — 실행 전 사용자 보고.
 
 - **B-1 실기기 육안 확인 → 코드 레벨 재검증 완료, 육안 6건만 남음** 🟠
   → [[task-033-b1-device-verification]] · [[task-034-b1-failures]]
