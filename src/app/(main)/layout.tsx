@@ -15,6 +15,7 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import MainNav from '@/components/nav/MainNav.client'
+import KeyboardInset from '@/components/nav/KeyboardInset.client'
 
 export default async function MainLayout({ children }: { children: React.ReactNode }) {
   const session = await auth()
@@ -22,6 +23,10 @@ export default async function MainLayout({ children }: { children: React.ReactNo
 
   return (
     <>
+      {/* 앱(WebView)에서 키보드가 입력창을 가리는 것을 막는다 — 렌더 출력은 없다.
+          (main) 전체에 두는 이유는 업로드 제목뿐 아니라 Ask·검색·태그·부가정보 등
+          입력창이 있는 화면이 전부 같은 조건이기 때문이다. */}
+      <KeyboardInset />
       <MainNav email={session.user.email} isOwner={session.user.role === 'OWNER'} />
       {children}
     </>
