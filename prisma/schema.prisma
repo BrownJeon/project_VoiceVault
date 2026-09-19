@@ -46,6 +46,8 @@ model User {
   paymentOrders     PaymentOrder[]
   // task-039 — 앱 딥링크 1회용 코드. 계정이 지워지면 미소각 코드도 함께 사라져야 한다.
   appAuthCodes      AppAuthCode[]
+  /// task-040 — 교정 기능 개인 설정(모델·민감도). 계정이 지워지면 함께 사라진다.
+  proofreadSetting  ProofreadSetting?
 
   // MariaDB/InnoDB는 unique 인덱스에서 NULL을 서로 다른 값으로 취급하므로 초대코드 대기
   // 상태(oauthId 미확정)의 여러 행이 이 제약에 걸리지 않는다 — TheThinker task-014에서
@@ -199,6 +201,29 @@ model TranscriptSegment {
 ///
 /// `dismissedAt`은 일부러 두지 않는다 — v1 UI에 "무시" 조작이 없고 재검사는 새 job을
 /// 만든다. 쓰이지 않는 컬럼을 미리 만들지 않는 프로젝트 관례.
+/// task-040 — 교정 기능의 사용자별 설정.
+///
+/// 기존 테이블을 건드리지 않는 신규 테이블이라 `db push`가 무중단이고, 롤백은 drop이다.
+/// 행이 없는 사용자는 서버 기본값으로 동작한다 — 설정을 한 번도 안 건드린 사용자를 위해
+/// 미리 행을 만들어두지 않는다(빈 행은 "기본값"과 구분되지 않으면서 관리 대상만 늘린다).
+model ProofreadSetting {
+  /// `User.id`를 그대로 PK로 쓴다 — 사용자당 한 벌뿐이라 별도 id가 필요 없다.
+  userId String @id
+
+  /// 교정에 쓸 LLM. null이면 서버 기본(`AI_API_MODEL`)을 쓴다. 목록은 home-m4-api가
+  /// 알려주는 설치 모델에서 고르므로, M4에 새 모델을 받으면 자동으로 선택지에 들어온다.
+  model String?
+
+  /// 목록에 **보여줄** 최소 확신도(HIGH | MEDIUM | LOW). 검출 단계에서 거르지 않고 표시
+  /// 단계에서 거르는 이유는, 나중에 기준을 낮췄을 때 **다시 검사하지 않고도** 이미 찾아둔
+  /// 항목을 볼 수 있어야 하기 때문이다(재검사는 토큰과 수 분이 든다).
+  minConfidence String @default("LOW")
+
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
 model ProofreadJob {
   id                String   @id @default(cuid())
   recordingId       String

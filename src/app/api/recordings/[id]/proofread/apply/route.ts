@@ -1,6 +1,11 @@
 /**
  * POST /api/recordings/[id]/proofread/apply — 선택한 교정 항목을 **한 번에** 적용한다(task-038).
- * 본문 `{ jobId: string, itemIds: string[] }`.
+ * 본문 `{ jobId: string, itemIds: string[], edits?: Record<itemId, string> }`.
+ *
+ * `edits`는 사용자가 **제안을 직접 고쳐 쓴 값**이다(task-040). AI 제안이 늘 맞지는 않으므로
+ * 그대로 받거나 버리는 두 갈래만 두지 않고, 손으로 고쳐 적용할 수 있게 한다. 저장된
+ * `suggested`는 그대로 두고 **적용할 문자열만** 바꾼다 — 원래 무엇을 제안했는지는 남겨야
+ * 나중에 모델 품질을 되짚을 수 있다.
  *
  * ## 왜 기존 세그먼트 PATCH를 N회 부르지 않는가
  *
@@ -33,6 +38,10 @@ export const dynamic = 'force-dynamic'
  *  본문만으로 트랜잭션 크기가 결정되는 경로라 상한 자체가 필요하다. */
 const MAX_APPLY_ITEMS = 200
 
+/** 고쳐 쓴 대체 문자열의 상한. 러너가 제안을 폐기하는 기준(40자)과 같은 값이다 — 교정은
+ *  단어 단위 정정이지 문장 재작성이 아니고, 기준이 두 벌이면 사용자 입력만 예외가 된다. */
+const MAX_EDIT_CHARS = 40
+
 export type ProofreadSkipReason = 'STALE' | 'AMBIGUOUS' | 'ALREADY_APPLIED' | 'TOO_LONG' | 'EMPTY'
 
 function bad(error: string, status = 400) {
@@ -45,7 +54,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { id } = await params
   const userId = session.user.id
-  const body = (await req.json().catch(() => ({}))) as { jobId?: unknown; itemIds?: unknown }
+  const body = (await req.json().catch(() => ({}))) as {
+    jobId?: unknown
+    itemIds?: unknown
+    edits?: unknown
+  }
 
   const jobId = typeof body.jobId === 'string' ? body.jobId : ''
   if (!jobId) return bad('jobId가 필요합니다')
@@ -55,6 +68,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const itemIds = [...new Set(body.itemIds as string[])]
   if (itemIds.length === 0) return bad('적용할 항목이 없습니다')
   if (itemIds.length > MAX_APPLY_ITEMS) return bad(`한 번에 ${MAX_APPLY_ITEMS}건까지 적용할 수 있습니다`)
+
+  /**
+   * 사용자가 고쳐 쓴 대체 문자열. 검증은 **제안과 같은 기준**을 쓴다 — 여기만 느슨하면
+   * 러너가 폐기하는 형태(빈 문자열·과도하게 긴 값)가 사용자 입력으로 우회해 들어온다.
+   */
+  const edits = new Map<string, string>()
+  if (body.edits != null) {
+    if (typeof body.edits !== 'object' || Array.isArray(body.edits)) return bad('edits 형식이 올바르지 않습니다')
+    for (const [k, v] of Object.entries(body.edits as Record<string, unknown>)) {
+      if (typeof v !== 'string') return bad('edits 값은 문자열이어야 합니다')
+      const t = v.normalize('NFC').trim()
+      if (t.length === 0) return bad('고쳐 쓴 단어가 비어 있습니다')
+      if (t.length > MAX_EDIT_CHARS) return bad(`고쳐 쓴 단어는 ${MAX_EDIT_CHARS}자를 넘을 수 없습니다`)
+      edits.set(k, t)
+    }
+  }
 
   // 소유권·게이트·트랜잭션 예산 재료를 **한 왕복으로** 얻는다(PATCH와 같은 수법 — `_count`는
   // 예산 산정용이라 트랜잭션 밖의 근사값이어도 무해하다).
@@ -124,7 +153,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       continue
     }
     const list = bySegment.get(s.segmentId) ?? []
-    list.push({ id: s.id, start: span.start, original: s.original.normalize('NFC'), suggested: s.suggested.normalize('NFC') })
+    // 사용자가 고쳐 썼으면 그 값이 이긴다. 저장된 `suggested`는 건드리지 않는다.
+    const replacement = (edits.get(s.id) ?? s.suggested).normalize('NFC')
+    list.push({ id: s.id, start: span.start, original: s.original.normalize('NFC'), suggested: replacement })
     bySegment.set(s.segmentId, list)
   }
 

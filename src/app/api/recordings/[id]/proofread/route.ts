@@ -31,6 +31,7 @@ import { planProofreadBatches, PROOFREAD_MAX_BATCHES } from '@/lib/recordings/pr
 import { runProofreadJob } from '@/lib/recordings/proofreadRunner'
 import { finalizeOrphanProofreadJob } from '@/lib/recordings/orphanCleanup'
 import { PROOFREAD_STALL_MS } from '@/lib/recordings/progressStages'
+import { getProofreadSettings } from '@/lib/recordings/proofreadSettings'
 
 export const dynamic = 'force-dynamic'
 
@@ -86,6 +87,9 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
   // 라우트와 러너가 **같은 함수의 같은 결과**를 쓴다 — 청구 묶음 수와 실제 호출 수가 어긋나지
   // 않게 하는 유일한 근거다(`proofreadBatches.ts` "왜 순수 모듈인가").
+  // 설정은 **락 밖에서** 읽는다 — 임계구역은 "중복 검사 → 과금 → RUNNING 생성"만 담아야
+  // 짧게 유지된다(헤더 참고). 설정 조회는 다른 요청과 경합하지 않는 단순 읽기다.
+  const settings = await getProofreadSettings(userId)
   const batches = planProofreadBatches(segments)
   const totalBatches = batches.length
   if (totalBatches === 0) {
@@ -164,6 +168,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     info: { title: recording.title, topic: recording.topic, issues: recording.issues },
     batches,
     ctx: `api/recordings/${id}/proofread`,
+    model: settings.model,
   }).catch((e) => {
     console.error(`[api/recordings/${id}/proofread] 교정 백그라운드 실행 실패 job=${outcome.job.id}`, e)
   })

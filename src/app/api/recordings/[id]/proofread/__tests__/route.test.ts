@@ -12,6 +12,8 @@ jest.mock('@/lib/auth', () => ({ auth: jest.fn() }))
 jest.mock('@/lib/db', () => ({
   prisma: {
     recording: { findFirst: jest.fn(), update: jest.fn() },
+    // task-040 — 시작 라우트가 사용자 설정(모델)을 읽는다.
+    proofreadSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     proofreadJob: { findFirst: jest.fn(), create: jest.fn() },
   },
 }))
@@ -277,6 +279,10 @@ describe('POST /api/recordings/[id]/proofread', () => {
         },
         batches: expect.any(Array),
         ctx: 'api/recordings/rec-1/proofread',
+        // task-040 — 사용자 설정 모델. 설정이 없으면 null(=서버 기본)이 넘어간다.
+        // 러너가 직접 조회하지 않고 라우트가 읽어 넘기는 것이 계약이다: 한 작업은 한 모델로
+        // 끝나야 묶음별 결과가 섞이지 않는다.
+        model: null,
       })
     })
 

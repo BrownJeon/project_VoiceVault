@@ -78,6 +78,18 @@ function mockDetailThenDelete(
     }) as unknown as typeof fetch
 }
 
+/**
+ * 상세 조회(`/api/recordings/<id>`) 호출만 센다.
+ *
+ * 총 호출 수를 세면 화면에 fetch를 쓰는 자식이 하나 늘 때마다 무관한 테스트가 깨진다
+ * (task-040의 교정 설정 조회가 실제로 그랬다). 원래 의도도 "상세를 몇 번 조회했나"였다.
+ */
+function detailCalls() {
+  return (global.fetch as jest.Mock).mock.calls.filter(
+    (c) => String(c[0]).includes('/api/recordings/') && !String(c[0]).includes('/settings/'),
+  )
+}
+
 describe('RecordingDetail — 삭제(task-015 IMP-001)', () => {
   beforeEach(() => {
     replaceMock.mockClear()
@@ -111,7 +123,7 @@ describe('RecordingDetail — 삭제(task-015 IMP-001)', () => {
     fireEvent.click(await screen.findByRole('button', { name: '삭제' }))
 
     expect(confirmSpy.mock.calls[0][0]).toContain('되돌릴 수 없습니다')
-    expect(global.fetch).toHaveBeenCalledTimes(1) // 상세 조회 1회뿐
+    expect(detailCalls()).toHaveLength(1) // 상세 조회 1회뿐
     expect(replaceMock).not.toHaveBeenCalled()
   })
 
@@ -196,7 +208,7 @@ describe('RecordingDetail — 분석 진행 중 폴링(task-022 R5)', () => {
 
     render(<RecordingDetail id="rec-1" />)
     await settle()
-    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(detailCalls()).toHaveLength(1)
 
     await act(async () => {
       jest.advanceTimersByTime(3000)
@@ -236,6 +248,6 @@ describe('RecordingDetail — 분석 진행 중 폴링(task-022 R5)', () => {
     })
     await settle()
 
-    expect(global.fetch).toHaveBeenCalledTimes(1)
+    expect(detailCalls()).toHaveLength(1)
   })
 })

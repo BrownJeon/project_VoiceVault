@@ -314,3 +314,50 @@ export async function chatCompletion(prompt: string, opts?: LlmCallOptions): Pro
 export async function chatMessages(messages: LlmMessage[], opts?: LlmCallOptions): Promise<string> {
   return getDefaultCaller().chat(messages, opts)
 }
+
+/**
+ * home-m4-api가 알려주는 **설치된 모델 목록** (task-040 설정 화면의 선택지).
+ *
+ * 목록을 코드에 박아두지 않는 이유: M4에 `ollama pull`로 모델을 새로 받으면 **코드 수정 없이**
+ * 선택지에 들어와야 한다. 반대로 지운 모델이 목록에 남아 "고를 수는 있는데 쓰면 실패하는"
+ * 상태도 생기지 않는다.
+ *
+ * 임베딩 전용 모델(`bge-m3`·`nomic-embed-text`)은 채팅에 쓸 수 없으므로 걸러낸다 — 고르면
+ * 교정이 통째로 실패하는데, 그 실패를 사용자가 해석할 방법이 없다.
+ *
+ * 실패해도 던지지 않고 빈 배열을 준다. 설정 화면은 목록을 못 받아도 **현재 값과 기본값 선택은
+ * 계속 되어야** 한다(모델 목록은 편의이지 필수 입력이 아니다).
+ */
+const EMBEDDING_ONLY = /(embed|bge-m3)/i
+
+export async function listAvailableModels(timeoutMs = 10_000): Promise<string[]> {
+  const url = new URL(`${readBase()}/v1/models`)
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+  try {
+    const { statusCode, body } = await sendJson(
+      url,
+      {
+        method: 'GET',
+        signal: ctrl.signal,
+        agent: url.protocol === 'https:' ? httpsAgent : httpAgent,
+        headers: { 'x-api-key': readApiKey(), accept: 'application/json' },
+      },
+      Buffer.alloc(0),
+    )
+    if (statusCode < 200 || statusCode >= 300) {
+      console.warn(`[llmClient] 모델 목록 조회 실패 status=${statusCode}`)
+      return []
+    }
+    const data = JSON.parse(body) as { models?: { name?: unknown }[] }
+    return (data.models ?? [])
+      .map((m) => (typeof m.name === 'string' ? m.name : ''))
+      .filter((n) => n && !EMBEDDING_ONLY.test(n))
+      .sort()
+  } catch (e) {
+    console.warn('[llmClient] 모델 목록 조회 실패', e)
+    return []
+  } finally {
+    clearTimeout(timer)
+  }
+}

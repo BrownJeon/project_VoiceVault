@@ -22,10 +22,21 @@
  * 항목별 흐림 처리에 서버 적용 경로와 **같은 `resolveSpan`**을 쓴다. 표시 편의일 뿐이고
  * (서버가 적용 시 다시 검증한다) 판정 함수를 공유하므로 두 결론이 갈라지지 않는다.
  */
-import { useMemo, useState } from 'react'
-import { TOUCH_TARGET } from '@/components/nav/touchTarget'
+import { useEffect, useMemo, useState } from 'react'
+import { TOUCH_TARGET, TOUCH_TARGET_FIELD, TOUCH_FIELD_TEXT_COMPACT } from '@/components/nav/touchTarget'
 import { resolveSpan } from '@/lib/recordings/proofreadSpan'
 import { formatElapsed } from '@/lib/recordings/progressStages'
+import {
+  CONFIDENCE_ORDER,
+  DEFAULT_SETTINGS,
+  passesConfidence,
+  type Confidence,
+  type ProofreadSettings,
+} from '@/lib/recordings/proofreadSettings'
+
+/** 고쳐 쓴 단어의 상한 — 서버(`apply/route.ts`의 MAX_EDIT_CHARS)와 같은 값이어야 한다.
+ *  여기서만 느슨하면 사용자가 다 적고 나서 서버가 거절하는 흐름이 된다. */
+const MAX_EDIT_CHARS = 40
 
 export interface ProofreadSuggestionItem {
   id: string
@@ -75,6 +86,14 @@ interface ProofreadPanelProps {
   onChanged: () => void
 }
 
+/** 설정 셀렉트용 문구 — 값(HIGH/MEDIUM/LOW)이 아니라 **무엇이 보이는지**로 적는다.
+ *  "HIGH"만 보고 그게 "더 많이"인지 "더 적게"인지 알 수 있는 사람은 없다. */
+const CONFIDENCE_SETTING_LABEL: Record<string, string> = {
+  HIGH: '확신도 높음만 (오검출 적음)',
+  MEDIUM: '높음 + 보통',
+  LOW: '전부 보기 (놓침 적음)',
+}
+
 const CONFIDENCE_LABEL: Record<string, string> = { HIGH: '높음', MEDIUM: '보통', LOW: '낮음' }
 const CONFIDENCE_CLASS: Record<string, string> = {
   HIGH: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
@@ -118,6 +137,56 @@ export default function ProofreadPanel({
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
+  /**
+   * 교정 설정(모델·민감도). 실패해도 기본값으로 계속 간다 — 설정을 못 읽었다고 교정 목록
+   * 자체가 안 보이면 "설정 조회 실패"가 "기능 고장"으로 번진다.
+   */
+  const [settings, setSettings] = useState<ProofreadSettings>(DEFAULT_SETTINGS)
+  const [models, setModels] = useState<string[]>([])
+  const [defaultModel, setDefaultModel] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [savingSettings, setSavingSettings] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/settings/proofread', { cache: 'no-store' })
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean
+          settings?: ProofreadSettings
+          models?: string[]
+          defaultModel?: string | null
+        }
+        if (cancelled || !res.ok || !data.ok) return
+        if (data.settings) setSettings(data.settings)
+        setModels(data.models ?? [])
+        setDefaultModel(data.defaultModel ?? null)
+      } catch {
+        // 기본값 유지
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function saveSettings(next: ProofreadSettings) {
+    setSettings(next) // 낙관적 — 실패해도 되돌리지 않는다(다음 로드에서 서버 값이 이긴다)
+    setSavingSettings(true)
+    try {
+      await fetch('/api/settings/proofread', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next),
+      })
+    } catch {
+      // 조용히 무시 — 설정 저장 실패가 교정 작업을 막아서는 안 된다
+    } finally {
+      setSavingSettings(false)
+    }
+  }
+
   const segmentById = useMemo(() => new Map(segments.map((s) => [s.id, s])), [segments])
 
   /** 미적용 항목 + 현재 전사 기준 적용 가능 여부. 서버 적용 경로와 같은 `resolveSpan`을 쓴다. */
@@ -125,6 +194,9 @@ export default function ProofreadPanel({
     if (!job) return []
     return job.suggestions
       .filter((s) => s.appliedAt == null)
+      // 민감도 설정은 **검출이 아니라 표시**를 거른다 — 기준을 낮췄을 때 다시 검사하지 않고도
+      // 이미 찾아둔 항목을 볼 수 있어야 한다(재검사는 토큰과 수 분이 든다).
+      .filter((s) => passesConfidence(s.confidence, settings.minConfidence))
       .map((s) => {
         const seg = segmentById.get(s.segmentId)
         const text = seg ? seg.text.normalize('NFC') : ''
@@ -136,7 +208,7 @@ export default function ProofreadPanel({
           snippet: span.ok ? buildSnippet(text, span.start, s.original.normalize('NFC').length) : null,
         }
       })
-  }, [job, segmentById])
+  }, [job, segmentById, settings.minConfidence])
 
   /**
    * 선택 상태 — **effect로 초기화하지 않는다.** 목록이 바뀌었는지는 렌더 중에 알 수 있으므로
@@ -149,9 +221,21 @@ export default function ProofreadPanel({
     () => new Set(rows.filter((r) => r.applicable && r.item.confidence === 'HIGH').map((r) => r.item.id)),
     [rows],
   )
+  /** 사용자가 고쳐 쓴 제안. 선택 상태와 **같은 key 방식**이라 목록이 바뀌면 함께 초기화된다 —
+   *  다른 녹음·다른 검사 결과에 이전 편집이 따라붙는 것을 막는다. */
+  const [editState, setEditState] = useState<{ key: string; map: Map<string, string> } | null>(null)
   const [selection, setSelection] = useState<{ key: string; ids: Set<string> } | null>(null)
   const selected = selection && selection.key === rowSignature ? selection.ids : defaultSelected
   const setSelected = (ids: Set<string>) => setSelection({ key: rowSignature, ids })
+
+  const edits = editState && editState.key === rowSignature ? editState.map : new Map<string, string>()
+  /** 화면에 보일 값 = 고쳐 쓴 것이 있으면 그것, 없으면 AI 제안. */
+  const shownValue = (item: ProofreadSuggestionItem) => edits.get(item.id) ?? item.suggested
+  function setEdit(id: string, value: string) {
+    const next = new Map(edits)
+    next.set(id, value)
+    setEditState({ key: rowSignature, map: next })
+  }
 
   if (!job) {
     return (
@@ -173,6 +257,18 @@ export default function ProofreadPanel({
     setSelected(next)
   }
 
+  /** 실제로 **바뀐** 것만 추린다(공백 정리 후 제안과 다른 값). */
+  function changedEdits(ids: string[]): Record<string, string> {
+    const out: Record<string, string> = {}
+    for (const id of ids) {
+      const item = rows.find((r) => r.item.id === id)?.item
+      if (!item) continue
+      const v = (edits.get(id) ?? '').trim()
+      if (v && v !== item.suggested) out[id] = v
+    }
+    return out
+  }
+
   async function apply() {
     const itemIds = [...selected]
     if (itemIds.length === 0 || !job) return
@@ -183,7 +279,8 @@ export default function ProofreadPanel({
       const res = await fetch(`/api/recordings/${recordingId}/proofread/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: job.id, itemIds }),
+        // 제안 그대로인 항목까지 실어 보내면 서버가 "사용자가 고쳤다"와 구분하지 못한다.
+        body: JSON.stringify({ jobId: job.id, itemIds, edits: changedEdits(itemIds) }),
       })
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean
@@ -314,6 +411,67 @@ export default function ProofreadPanel({
             {!running && retryButton}
           </div>
 
+          <div className="rounded-md border border-border bg-surface-muted p-2">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen((v) => !v)}
+              className={`${TOUCH_TARGET} text-xs font-medium text-fg-muted`}
+              aria-expanded={settingsOpen}
+            >
+              교정 설정 {settingsOpen ? '▴' : '▾'}
+            </button>
+
+            {settingsOpen && (
+              <div className="mt-2 flex flex-col gap-2">
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="font-medium text-fg-muted">사용 모델</span>
+                  <select
+                    className={`${TOUCH_TARGET_FIELD} ${TOUCH_FIELD_TEXT_COMPACT} rounded-md border border-border px-2`}
+                    value={settings.model ?? ''}
+                    disabled={savingSettings}
+                    onChange={(e) => void saveSettings({ ...settings, model: e.target.value || null })}
+                  >
+                    <option value="">기본값{defaultModel ? ` (${defaultModel})` : ''}</option>
+                    {models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                    {/* 목록에 없는 값이 저장돼 있으면(모델을 지웠거나 목록 조회 실패) 그대로
+                        보여준다 — 선택지에서 사라지면 사용자는 자기 설정이 무엇인지 알 수 없다. */}
+                    {settings.model && !models.includes(settings.model) && (
+                      <option value={settings.model}>{settings.model} (목록에 없음)</option>
+                    )}
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1 text-xs">
+                  <span className="font-medium text-fg-muted">검출 민감도</span>
+                  <select
+                    className={`${TOUCH_TARGET_FIELD} ${TOUCH_FIELD_TEXT_COMPACT} rounded-md border border-border px-2`}
+                    value={settings.minConfidence}
+                    disabled={savingSettings}
+                    onChange={(e) =>
+                      void saveSettings({ ...settings, minConfidence: e.target.value as Confidence })
+                    }
+                  >
+                    {CONFIDENCE_ORDER.map((c) => (
+                      <option key={c} value={c}>
+                        {CONFIDENCE_SETTING_LABEL[c]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <p className="text-[11px] text-fg-subtle">
+                  민감도는 <strong>이미 찾아둔 항목 중 무엇을 보여줄지</strong>를 정합니다. 낮출수록 더
+                  많이 보이지만 전문용어·고유명사가 잘못 걸릴 수 있습니다. 모델 변경은 <strong>다음
+                  검사부터</strong> 적용됩니다.
+                </p>
+              </div>
+            )}
+          </div>
+
           <ul className="flex flex-col gap-2">
             {rows.map((r) => (
               <li
@@ -332,7 +490,21 @@ export default function ProofreadPanel({
                   <p className="flex flex-wrap items-center gap-2 text-sm break-words text-fg">
                     <span className="text-fg-muted line-through">{r.item.original}</span>
                     <span aria-hidden>→</span>
-                    <span className="font-medium">{r.item.suggested}</span>
+                    {/* AI 제안을 그대로 받거나 버리는 두 갈래만 두지 않는다 — 제안이 어긋났을 때
+                        손으로 고쳐 적용할 수 있어야 한다(task-040). 값이 바뀌면 그 항목을 자동으로
+                        선택한다: 고쳐 써놓고 체크를 깜빡해 적용되지 않는 것이 가장 흔한 실수다. */}
+                    <input
+                      type="text"
+                      aria-label={`${r.item.original} 교정할 단어`}
+                      value={shownValue(r.item)}
+                      maxLength={MAX_EDIT_CHARS}
+                      disabled={!r.applicable || applying}
+                      onChange={(e) => {
+                        setEdit(r.item.id, e.target.value)
+                        if (!selected.has(r.item.id)) toggle(r.item.id)
+                      }}
+                      className={`${TOUCH_TARGET_FIELD} min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm font-medium disabled:opacity-50`}
+                    />
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] ${CONFIDENCE_CLASS[r.item.confidence] ?? CONFIDENCE_CLASS.MEDIUM}`}
                     >

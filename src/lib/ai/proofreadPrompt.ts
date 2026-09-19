@@ -165,12 +165,17 @@ export async function detectProofreadBatch(
   batch: ProofreadBatch,
   resolveTimeoutMs: (messages: LlmMessage[]) => number,
   chatFn: ChatFn = chatMessages,
+  /** 사용자 설정 모델(task-040). 생략하면 서버 기본(`AI_API_MODEL`)을 쓴다. */
+  model?: string | null,
 ): Promise<RawProofreadItem[]> {
   const messages = buildProofreadMessages(info, batch)
   const result = await runJsonAnalysis({
     messages,
     schema: PROOFREAD_SCHEMA as unknown as object,
-    callOpts: { temperature: 0.2 }, // 마인드맵 관례. 상한은 아래 resolveTimeoutMs가 결정한다.
+    // 마인드맵 관례. 상한은 아래 resolveTimeoutMs가 결정한다.
+    // `model`은 넣지 않으면 키 자체가 없어야 한다 — `undefined`를 실어 보내면 서버가 기본값을
+    // 고르는 경로와 "빈 모델명을 받은" 경로가 뒤섞인다.
+    callOpts: { temperature: 0.2, ...(model ? { model } : {}) },
     chatFn,
     resolveTimeoutMs,
   })

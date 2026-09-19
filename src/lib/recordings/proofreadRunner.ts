@@ -161,6 +161,10 @@ export interface ProofreadJobParams {
   ctx: string
   /** 테스트가 LLM 없이 완결 검증할 수 있게 주입 지점을 남긴다(`mindmapPrompt` 관례). */
   chatFn?: ChatFn
+  /** 사용자가 설정에서 고른 모델(task-040). null이면 서버 기본. 라우트가 읽어 넘긴다 —
+   *  러너가 직접 조회하지 않는 이유는 작업 도중 설정이 바뀌어도 **한 작업은 한 모델로**
+   *  끝나야 묶음별 결과가 섞이지 않기 때문이다. */
+  model?: string | null
 }
 
 /**
@@ -184,6 +188,7 @@ export async function runProofreadJob(p: ProofreadJobParams): Promise<void> {
         // 1차 값을 재사용하면 더 큰 프롬프트에 더 작은 예산을 주게 된다(task-035).
         (messages) => resolveBackgroundLlmTimeoutMs(countPromptChars(messages)),
         p.chatFn,
+        p.model,
       )
 
       const segmentTextById = new Map(batch.targets.map((s) => [s.id, s.text.normalize('NFC')]))

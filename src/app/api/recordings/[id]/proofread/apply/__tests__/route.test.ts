@@ -420,4 +420,91 @@ describe('POST /api/recordings/[id]/proofread/apply', () => {
       expect(args.data.editedAt).toBeInstanceOf(Date)
     })
   })
+
+  /**
+   * task-040 — 사용자가 제안을 직접 고쳐 적용한다.
+   *
+   * AI 제안이 늘 맞지는 않으므로 "받거나 버리거나" 두 갈래만 두지 않는다. 검증은 제안과 같은
+   * 기준을 써야 한다 — 여기만 느슨하면 러너가 폐기하는 형태가 사용자 입력으로 우회해 들어온다.
+   */
+  describe('edits — 고쳐 쓴 단어로 적용', () => {
+    function setupOne(original = 'a', suggested = 'b', text = 'abc') {
+      ;(prisma.recording.findFirst as jest.Mock).mockResolvedValue({
+        id: 'rec-1',
+        status: 'TRANSCRIBED',
+        transcript: { id: 'tx-1', progressPct: 100, _count: { segments: 10 } },
+      })
+      ;(prisma.proofreadJob.findFirst as jest.Mock).mockResolvedValue({ id: 'j-1', recordingId: 'rec-1' })
+      ;(prisma.proofreadSuggestion.findMany as jest.Mock).mockResolvedValue([
+        { id: 'i-1', segmentId: 'seg-1', original, suggested, charOffset: 0, appliedAt: null },
+      ])
+      ;(prisma.transcriptSegment.findMany as jest.Mock).mockResolvedValue([{ id: 'seg-1', text }])
+
+      const segUpdateMany = jest.fn().mockResolvedValue({ count: 1 })
+      ;(prisma.$transaction as jest.Mock).mockImplementation(async (fn) =>
+        fn({
+          transcriptSegment: {
+            updateMany: segUpdateMany,
+            findMany: jest.fn().mockResolvedValue([{ text: 'x', seq: 0 }]),
+          },
+          proofreadSuggestion: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+          transcript: { update: jest.fn().mockResolvedValue({ contentVersion: 2 }) },
+          analysis: { count: jest.fn().mockResolvedValue(0) },
+        }),
+      )
+      return segUpdateMany
+    }
+
+    test('고쳐 쓴 값이 AI 제안을 이긴다', async () => {
+      const segUpdateMany = setupOne('싱글렉', '싱글셋', '싱글렉을 한다')
+
+      await callPost('rec-1', { jobId: 'j-1', itemIds: ['i-1'], edits: { 'i-1': '싱글레그' } })
+
+      expect(segUpdateMany.mock.calls[0][0].data.text).toBe('싱글레그을 한다')
+    })
+
+    test('edits가 없으면 저장된 제안을 그대로 쓴다', async () => {
+      const segUpdateMany = setupOne('싱글렉', '싱글셋', '싱글렉을 한다')
+
+      await callPost('rec-1', { jobId: 'j-1', itemIds: ['i-1'] })
+
+      expect(segUpdateMany.mock.calls[0][0].data.text).toBe('싱글셋을 한다')
+    })
+
+    test('빈 값은 거절한다 — 단어가 통째로 사라지는 적용을 막는다', async () => {
+      setupOne()
+
+      const res = await callPost('rec-1', { jobId: 'j-1', itemIds: ['i-1'], edits: { 'i-1': '   ' } })
+
+      expect(res.status).toBe(400)
+    })
+
+    test('40자를 넘으면 거절한다 — 러너의 폐기 기준과 같은 값', async () => {
+      setupOne()
+
+      const res = await callPost('rec-1', {
+        jobId: 'j-1',
+        itemIds: ['i-1'],
+        edits: { 'i-1': 'ㄱ'.repeat(41) },
+      })
+
+      expect(res.status).toBe(400)
+    })
+
+    test('문자열이 아닌 값은 거절한다', async () => {
+      setupOne()
+
+      const res = await callPost('rec-1', { jobId: 'j-1', itemIds: ['i-1'], edits: { 'i-1': 123 } })
+
+      expect(res.status).toBe(400)
+    })
+
+    test('배열로 오면 거절한다', async () => {
+      setupOne()
+
+      const res = await callPost('rec-1', { jobId: 'j-1', itemIds: ['i-1'], edits: ['x'] })
+
+      expect(res.status).toBe(400)
+    })
+  })
 })
