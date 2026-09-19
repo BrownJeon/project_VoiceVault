@@ -2,187 +2,234 @@
 /**
  * 소프트 키보드가 입력창을 가리지 않는가 (task-039 실기기 보고).
  *
- * jsdom에는 `visualViewport`도 소프트 키보드도 없으므로 **가짜 뷰포트를 주입해** 키보드가
- * 올라온 상황을 재현한다. 검증 대상은 두 가지다.
+ * ## 이 테스트가 고정하는 것
  *
- *  ① `--kb-inset`이 키보드가 가린 높이로 채워지는가 — 이 값이 `globals.css`에서 `body`의
- *    `padding-bottom`과 `html`의 `scroll-padding-bottom`이 된다. 0이면 화면이 짧을 때
- *    스크롤할 여백이 없어 입력창이 키보드 위로 올라가지 못한다.
- *  ② 키보드가 **실제로 올라온 뒤에** 포커스된 입력창을 스크롤해 보여주는가 — `focusin`
- *    시점에는 뷰포트가 아직 줄지 않아 그때 스크롤하면 위치가 어긋난다.
+ * 1차 수정은 `visualViewport`로 **키보드 높이를 재서** 여백·스크롤을 정했는데 실기기에서 전혀
+ * 듣지 않았다. Android 15 강제 edge-to-edge WebView는 키보드가 떠도 창이 줄지 않아
+ * `visualViewport.height`가 그대로일 수 있고, 그러면 측정값이 0이라 아무 일도 일어나지 않는다.
+ *
+ * 그래서 이 테스트의 **중심은 "뷰포트가 전혀 변하지 않아도 동작하는가"**다. 그 경로가 깨지면
+ * 실기기에서 같은 증상이 그대로 돌아온다.
  */
 import { render, act } from '@testing-library/react'
 import KeyboardInset from '../KeyboardInset.client'
 
-const LAYOUT_HEIGHT = 800
+const HEADER_H = 56
+const SCROLL_Y = 100
 
-type Listener = () => void
+let scrollTo: jest.Mock
 
-/** `window.visualViewport` 대역. `resize`/`scroll`을 우리가 직접 쏜다. */
-function installViewport() {
-  const listeners: Record<string, Listener[]> = { resize: [], scroll: [] }
-  const vv = {
-    height: LAYOUT_HEIGHT,
-    offsetTop: 0,
-    addEventListener: (t: string, fn: Listener) => void listeners[t]?.push(fn),
-    removeEventListener: (t: string, fn: Listener) => {
-      listeners[t] = (listeners[t] ?? []).filter((f) => f !== fn)
-    },
-  }
-  Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true, writable: true })
-  Object.defineProperty(window, 'innerHeight', { value: LAYOUT_HEIGHT, configurable: true, writable: true })
-
-  return {
-    /** 키보드가 `px`만큼 올라온 상태로 만든다. */
-    showKeyboard(px: number) {
-      vv.height = LAYOUT_HEIGHT - px
-      act(() => listeners.resize.forEach((f) => f()))
-    },
-    hideKeyboard() {
-      vv.height = LAYOUT_HEIGHT
-      act(() => listeners.resize.forEach((f) => f()))
-    },
-    /** 확대/스크롤로 시각 뷰포트가 밀린 상태 — 키보드는 없다. */
-    scrollViewport(offsetTop: number, height: number) {
-      vv.offsetTop = offsetTop
-      vv.height = height
-      act(() => listeners.scroll.forEach((f) => f()))
-    },
-    listenerCount: () => listeners.resize.length + listeners.scroll.length,
-  }
+/** 고정 헤더(`sticky top-0`) 대역 — 실제 레이아웃의 `<header>`와 같은 자리. */
+function mountHeader() {
+  const header = document.createElement('header')
+  Object.defineProperty(header, 'offsetHeight', { value: HEADER_H, configurable: true })
+  document.body.appendChild(header)
+  return header
 }
 
-function kbInset() {
-  return document.documentElement.style.getPropertyValue('--kb-inset')
+/** `topInViewport`는 화면 기준 위치 — 키보드에 가린 아래쪽일수록 큰 값이다. */
+function mountField(tag: 'input' | 'textarea' | 'button' = 'input', topInViewport = 700) {
+  const el = document.createElement(tag)
+  el.getBoundingClientRect = () => ({ top: topInViewport, bottom: topInViewport + 40 }) as DOMRect
+  document.body.appendChild(el)
+  return el
 }
-
-let viewport: ReturnType<typeof installViewport>
 
 beforeEach(() => {
   jest.useFakeTimers()
+  document.body.innerHTML = ''
+  document.body.style.removeProperty('padding-bottom')
   document.documentElement.style.removeProperty('--kb-inset')
-  viewport = installViewport()
+  scrollTo = jest.fn()
+  Object.defineProperty(window, 'scrollTo', { value: scrollTo, configurable: true, writable: true })
+  Object.defineProperty(window, 'scrollY', { value: SCROLL_Y, configurable: true, writable: true })
+  Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true, writable: true })
+  // 기본은 **미지원 환경** — 실기기(edge-to-edge WebView)가 사실상 이 조건이다.
+  Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true, writable: true })
 })
 
 afterEach(() => {
   jest.useRealTimers()
 })
 
-describe('--kb-inset — 키보드가 가린 높이', () => {
-  test('키보드가 올라오면 그 높이가 들어간다', () => {
+describe('뷰포트가 전혀 변하지 않아도 동작한다 (실기기 조건)', () => {
+  test('입력창에 포커스하면 헤더 바로 아래로 올린다', () => {
+    mountHeader()
     render(<KeyboardInset />)
-    expect(kbInset()).toBe('0px')
+    const input = mountField('input', 700)
 
-    viewport.showKeyboard(320)
-
-    expect(kbInset()).toBe('320px')
-  })
-
-  test('키보드가 내려가면 0으로 돌아간다', () => {
-    render(<KeyboardInset />)
-    viewport.showKeyboard(320)
-
-    viewport.hideKeyboard()
-
-    expect(kbInset()).toBe('0px')
-  })
-
-  test('확대·스크롤로 뷰포트가 밀린 것은 키보드로 치지 않는다', () => {
-    render(<KeyboardInset />)
-
-    // offsetTop을 빼지 않으면 여기서 200px이 나와, 키보드가 없는데 화면 아래가 빈다.
-    viewport.scrollViewport(200, LAYOUT_HEIGHT - 200)
-
-    expect(kbInset()).toBe('0px')
-  })
-
-  test('언마운트하면 값을 지운다 — 남으면 키보드 없는 화면에 빈 공간이 생긴다', () => {
-    const { unmount } = render(<KeyboardInset />)
-    viewport.showKeyboard(320)
-    expect(kbInset()).toBe('320px')
-
-    unmount()
-
-    expect(kbInset()).toBe('')
-    expect(viewport.listenerCount()).toBe(0)
-  })
-})
-
-describe('포커스된 입력창을 화면 안으로 스크롤한다', () => {
-  function mountInput() {
-    const input = document.createElement('input')
-    input.scrollIntoView = jest.fn()
-    document.body.appendChild(input)
-    return input
-  }
-
-  test('키보드가 올라온 뒤 스크롤한다', () => {
-    render(<KeyboardInset />)
-    const input = mountInput()
-    input.focus()
-
-    viewport.showKeyboard(320)
+    act(() => void input.focus())
     act(() => void jest.runOnlyPendingTimers())
 
-    expect(input.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+    // 700(화면 기준) + 100(스크롤) - 56(헤더) - 8(여백) = 736
+    expect(scrollTo).toHaveBeenCalledWith({ top: 736, behavior: 'smooth' })
   })
 
-  test('뷰포트가 줄기 전(=키보드가 뜨기 전)에는 스크롤하지 않는다', () => {
+  test('포커스 동안 아래 여백을 준다 — 없으면 스크롤할 공간이 없다', () => {
     render(<KeyboardInset />)
-    const input = mountInput()
+    const input = mountField()
 
-    // focusin만 발생한 순간. 여기서 스크롤하면 아직 원래 높이라 위치가 어긋난다.
-    input.focus()
+    act(() => void input.focus())
 
-    expect(input.scrollIntoView).not.toHaveBeenCalled()
+    // 1차 수정은 이 여백을 측정값에 묶어놨고, 그 값이 0이라 스크롤이 제자리였다.
+    expect(document.body.style.paddingBottom).toBe('65vh')
   })
 
-  test('키보드가 이미 떠 있을 때 다른 입력창으로 옮기면 그 입력창을 보여준다', () => {
+  test('여백은 즉시, 스크롤은 키보드가 올라온 뒤', () => {
     render(<KeyboardInset />)
-    const first = mountInput()
-    first.focus()
-    viewport.showKeyboard(320)
-    act(() => void jest.runOnlyPendingTimers())
+    const input = mountField()
 
-    // 이 전환에는 resize가 오지 않는다 — focusin이 유일한 신호다.
-    const second = mountInput()
-    second.focus()
-    act(() => void jest.runOnlyPendingTimers())
+    act(() => void input.focus())
+    // 여백은 동기적으로 — 스크롤이 실행될 때는 이미 공간이 있어야 한다.
+    expect(document.body.style.paddingBottom).toBe('65vh')
+    // 스크롤은 지연된다. 포커스 즉시 스크롤하면 키보드 애니메이션 중이라 위치가 어긋난다.
+    expect(scrollTo).not.toHaveBeenCalled()
 
-    expect(second.scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+    act(() => void jest.runOnlyPendingTimers())
+    expect(scrollTo).toHaveBeenCalled()
   })
 
-  test('입력창이 아닌 곳에 포커스가 가면 스크롤하지 않는다', () => {
+  test('헤더가 없으면 화면 맨 위 기준으로 잡는다', () => {
     render(<KeyboardInset />)
-    const button = document.createElement('button')
-    button.scrollIntoView = jest.fn()
-    document.body.appendChild(button)
+    const input = mountField('input', 700)
 
-    button.focus()
+    act(() => void input.focus())
     act(() => void jest.runOnlyPendingTimers())
 
-    expect(button.scrollIntoView).not.toHaveBeenCalled()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 792, behavior: 'smooth' })
+  })
+
+  test('문서 맨 위보다 더 올리지는 않는다', () => {
+    mountHeader()
+    // 이미 맨 위까지 스크롤된 상태에서 화면 최상단의 입력창 → 계산상 -64가 나온다.
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true, writable: true })
+    render(<KeyboardInset />)
+    const input = mountField('input', 0)
+
+    act(() => void input.focus())
+    act(() => void jest.runOnlyPendingTimers())
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
   })
 
   test('textarea도 대상이다 — 부가정보·Ask 입력이 여기 해당한다', () => {
     render(<KeyboardInset />)
-    const ta = document.createElement('textarea')
-    ta.scrollIntoView = jest.fn()
-    document.body.appendChild(ta)
-    ta.focus()
+    const ta = mountField('textarea')
+
+    act(() => void ta.focus())
+    act(() => void jest.runOnlyPendingTimers())
+
+    expect(scrollTo).toHaveBeenCalled()
+  })
+
+  test('입력창이 아니면 아무것도 하지 않는다', () => {
+    render(<KeyboardInset />)
+    const button = mountField('button')
+
+    act(() => void button.focus())
+    act(() => void jest.runOnlyPendingTimers())
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(document.body.style.paddingBottom).toBe('')
+  })
+})
+
+describe('포커스가 풀리면 원래대로 돌린다', () => {
+  test('여백을 걷어낸다 — 남으면 화면 아래가 빈 채로 보인다', () => {
+    render(<KeyboardInset />)
+    const input = mountField()
+    act(() => void input.focus())
+    expect(document.body.style.paddingBottom).toBe('65vh')
+
+    act(() => void input.blur())
+
+    expect(document.body.style.paddingBottom).toBe('')
+  })
+
+  test('다른 입력창으로 옮겨가는 중에는 여백을 유지한다', () => {
+    render(<KeyboardInset />)
+    const first = mountField()
+    const second = mountField()
+    act(() => void first.focus())
+
+    // 포커스 이동: focusout(relatedTarget=second) → focusin(second)
+    act(() => {
+      first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: second }))
+    })
+
+    // 여기서 걷어내면 화면이 출렁이고, 곧바로 다시 주게 된다.
+    expect(document.body.style.paddingBottom).toBe('65vh')
+  })
+
+  test('언마운트하면 여백·변수를 모두 지운다', () => {
+    const { unmount } = render(<KeyboardInset />)
+    const input = mountField()
+    act(() => void input.focus())
+
+    unmount()
+
+    expect(document.body.style.paddingBottom).toBe('')
+    expect(document.documentElement.style.getPropertyValue('--kb-inset')).toBe('')
+  })
+})
+
+describe('visualViewport가 동작하는 환경에서는 보조로 쓴다', () => {
+  type Listener = () => void
+
+  function installViewport() {
+    const listeners: Record<string, Listener[]> = { resize: [], scroll: [] }
+    const vv = {
+      height: 800,
+      offsetTop: 0,
+      addEventListener: (t: string, fn: Listener) => void listeners[t]?.push(fn),
+      removeEventListener: (t: string, fn: Listener) => {
+        listeners[t] = (listeners[t] ?? []).filter((f) => f !== fn)
+      },
+    }
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true, writable: true })
+    return {
+      showKeyboard(px: number) {
+        vv.height = 800 - px
+        act(() => listeners.resize.forEach((f) => f()))
+      },
+      scrollViewport(offsetTop: number, height: number) {
+        vv.offsetTop = offsetTop
+        vv.height = height
+        act(() => listeners.scroll.forEach((f) => f()))
+      },
+    }
+  }
+
+  test('키보드 높이를 알 수 있으면 --kb-inset에 담는다', () => {
+    const viewport = installViewport()
+    render(<KeyboardInset />)
+
+    viewport.showKeyboard(320)
+
+    expect(document.documentElement.style.getPropertyValue('--kb-inset')).toBe('320px')
+  })
+
+  test('확대·스크롤로 뷰포트가 밀린 것은 키보드로 치지 않는다', () => {
+    const viewport = installViewport()
+    render(<KeyboardInset />)
+
+    viewport.scrollViewport(200, 600)
+
+    expect(document.documentElement.style.getPropertyValue('--kb-inset')).toBe('0px')
+  })
+
+  test('뷰포트가 줄면 포커스된 입력창을 한 번 더 맞춘다', () => {
+    const viewport = installViewport()
+    mountHeader()
+    render(<KeyboardInset />)
+    const input = mountField('input', 700)
+    act(() => void input.focus())
+    act(() => void jest.runOnlyPendingTimers())
+    scrollTo.mockClear()
 
     viewport.showKeyboard(320)
     act(() => void jest.runOnlyPendingTimers())
 
-    expect(ta.scrollIntoView).toHaveBeenCalled()
-  })
-})
-
-describe('visualViewport 미지원 환경', () => {
-  test('아무것도 하지 않고 깨지지도 않는다', () => {
-    Object.defineProperty(window, 'visualViewport', { value: undefined, configurable: true, writable: true })
-
-    expect(() => render(<KeyboardInset />)).not.toThrow()
-    expect(kbInset()).toBe('')
+    expect(scrollTo).toHaveBeenCalled()
   })
 })
