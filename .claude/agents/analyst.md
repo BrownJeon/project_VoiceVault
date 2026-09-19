@@ -50,7 +50,7 @@ model: fable
 
 ## 통신 규약
 
-> 📄 공통 프로토콜: [`../../docs/agent-communication-protocol.md`](../../docs/agent-communication-protocol.md)
+> 📄 공통 프로토콜: [`../../../docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 
 Leader → Analyst → Leader (도메인 사양 전달)
 Analyst → Developer (Leader 중재): 의사코드·스키마·테스트 데이터 인계

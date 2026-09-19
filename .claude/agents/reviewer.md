@@ -79,7 +79,7 @@ Reviewer는 어떤 파일도 직접 편집하지 않습니다. Read만 수행합
 </editable_files>
 
 <communication>
-> 📄 공통 프로토콜: [`../../docs/agent-communication-protocol.md`](../../docs/agent-communication-protocol.md)
+> 📄 공통 프로토콜: [`../../../docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 
 ```
 Developer/Analyst → Reviewer: 구현 완료 + 검토 대상 파일 목록 전달

@@ -94,7 +94,7 @@ model: opus
 </forbidden>
 
 <communication>
-> 📄 공통 프로토콜: [`../../docs/agent-communication-protocol.md`](../../docs/agent-communication-protocol.md)
+> 📄 공통 프로토콜: [`../../../docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 
 ## 통신 규약
 

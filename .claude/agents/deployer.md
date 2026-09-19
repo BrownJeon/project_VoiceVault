@@ -73,6 +73,7 @@ model: haiku
 
 | 항목 | 값 |
 |------|-----|
+| 배포 작업절차서 | [`VoiceVault/docs/deploy-order.md`](../../docs/deploy-order.md) ← **배포 전 필독** |
 | 매니페스트 | `VoiceVault/deploy.yml` |
 | pm2 앱명 | `voicevault` (Next, 3008) · `voicevault-whisper` (uvicorn, 127.0.0.1:8090) |
 | 헬스 엔드포인트 | **없음** — 아래 ⚠️ 참고 |
@@ -223,6 +224,7 @@ DB 마이그레이션: 보류 (요청되지 않음)
 - [`docs/browser-verification.md`](../../../docs/browser-verification.md) — 배포 후 실화면 확인 절차
 - [`docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 - [`docs/agent-vault-protocol.md`](../../../docs/agent-vault-protocol.md)
+- [VoiceVault/docs/deploy-order.md](../../docs/deploy-order.md) — **이 프로젝트의 배포 작업절차서(정본)**
 - [VoiceVault/deploy.yml](../../deploy.yml) — 배포 매니페스트
 - [VoiceVault/CLAUDE.md](../../CLAUDE.md)
 - [VoiceVault/ecosystem.config.js](../../ecosystem.config.js) — 두 앱 정의·메모리 상한 이력

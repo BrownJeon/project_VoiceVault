@@ -84,7 +84,7 @@ model: haiku
 </checklist>
 
 <communication>
-> 📄 공통 프로토콜: [`../../docs/agent-communication-protocol.md`](../../docs/agent-communication-protocol.md)
+> 📄 공통 프로토콜: [`../../../docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 
 ```
 Reviewer → QA: high_risk_areas 전달

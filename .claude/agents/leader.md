@@ -88,7 +88,7 @@ VoiceVault는 상용 제품 "플라우드노트"를 벤치마킹해 휴대폰 �
 </forbidden>
 
 <communication>
-> 📄 공통 프로토콜: [`../../docs/agent-communication-protocol.md`](../../docs/agent-communication-protocol.md)
+> 📄 공통 프로토콜: [`../../../docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 
 ## 통신 규약
 
