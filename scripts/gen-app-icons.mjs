@@ -38,49 +38,74 @@ try {
   process.exit(1)
 }
 
-// ── 색 ──────────────────────────────────────────────────────────────────────
-const BG_FROM = '#4338CA' // indigo-700
-const BG_TO = '#7C3AED' // violet-600
-const INK = '#FFFFFF' // 마이크 본체
-const ACCENT = '#FCD34D' // amber-300 — 음파와 전사된 글줄
+// ── 색 (2026-09-20 리브랜드 — 폴더+마이크 배지, 웜 타우프) ──────────────────
+const BG_FROM = '#8A7968' // 웜 타우프
+const BG_TO = '#645848'
+const INK = '#FFFFFF'
 
 /**
- * 도안 — 1024×1024 좌표계. 왼쪽 음파 호(입력) · 가운데 마이크 · 오른쪽 글줄(전사 결과).
- * `mono=true`면 전부 흰색으로 그린다(안드로이드 13+ 테마 아이콘은 알파만 쓴다).
+ * 도안 — 폴더(보관·관리) + 마이크 배지(녹음), 1024×1024 좌표계.
+ *
+ * 단일 색조(흰색)라 배지를 폴더와 구분하는 "테두리"는 실선이 아니라 **진짜 알파 구멍**으로
+ * 만든다 — 폴더 쪽에 배지 반지름+여백 크기의 원형 틈을 마스크로 뚫고, 그 틈 안에 배지를
+ * 앉힌다. 배지 안의 마이크도 같은 방식(구멍)이다. 진짜 알파이므로 안드로이드 13+ 테마
+ * 아이콘(단색 알파 레이어)에서도 색 없이 그대로 재현된다 — `mono` 인자는 그래서 더 이상
+ * 아무것도 바꾸지 않는다(호출부 호환을 위해 인자는 남겨둔다).
+ *
+ * 좌우는 정확히 중앙(폭 572, x:226~798, 중심512)이지만, 상하는 **의도적으로 중앙이 아니다**
+ * — 폴더(꽉 찬 사각형, 면적 ≈24만)와 배지(속 빈 얇은 원, 실제 채워진 면적 ≈2.8만)의 면적
+ * 가중 중심은 바운딩박스 중심보다 약 38px 위에 있다. 바운딩박스만 기준으로 맞추면(아래
+ * 두 상수가 y:283~821, 즉 위쪽 229·아래쪽 309로 대칭이 아니게 되는 지점) 눈에는 위로 뜬
+ * 것처럼 보인다 — 그래서 CENTER_DY를 "수학적 중앙"(-117)보다 40px 아래(-77)로 잡았다.
  */
-function ART(mono = false) {
-  const accent = mono ? '#FFFFFF' : ACCENT
-  const ink = mono ? '#FFFFFF' : INK
+const CENTER_DX = -50
+const CENTER_DY = -77
+const BADGE = { cx: 706, cy: 758, r: 124, gap: 16, micScale: 0.46 }
+
+const FOLDER_PATH =
+  'M 300 360 h 180 l 40 48 h 304 a 24 24 0 0 1 24 24 v 328 a 24 24 0 0 1 -24 24 h -524 a 24 24 0 0 1 -24 -24 v -376 a 24 24 0 0 1 24 -24 z'
+
+/** 1세대 "마이크 단독" 도안(캡슐+크래들+스탠드)을 배지 안 구멍으로 재사용한다.
+ *  `cx,cy`는 마이크의 **시각적 중심**이 오는 자리 — 원본 좌표계에서 시각 중심이 앵커점보다
+ *  40×scale 위에 있어 `anchorY`에서 보정한다. */
+function micHoles(cx, cy, scale) {
+  const anchorY = cy + 40 * scale
+  const t = (x, y) => `${cx + (x - 512) * scale} ${anchorY + (y - 512) * scale}`
   return `
-  <path d="M 372 330 a 118 118 0 0 0 0 236" stroke="${accent}" stroke-width="22" fill="none" stroke-linecap="round"/>
-  <path d="M 406 372 a 68 68 0 0 0 0 152" stroke="${accent}" stroke-width="22" fill="none" stroke-linecap="round"/>
-  <line x1="616" y1="358" x2="700" y2="358" stroke="${accent}" stroke-width="22" stroke-linecap="round"/>
-  <line x1="616" y1="410" x2="732" y2="410" stroke="${accent}" stroke-width="22" stroke-linecap="round"/>
-  <line x1="616" y1="462" x2="682" y2="462" stroke="${accent}" stroke-width="22" stroke-linecap="round"/>
-  <path d="M 400 470 A 112 112 0 0 0 624 470" stroke="${ink}" stroke-width="26" fill="none" stroke-linecap="round"/>
-  <line x1="512" y1="578" x2="512" y2="648" stroke="${ink}" stroke-width="26" stroke-linecap="round"/>
-  <line x1="438" y1="648" x2="586" y2="648" stroke="${ink}" stroke-width="26" stroke-linecap="round"/>
-  <rect x="454" y="296" width="116" height="204" rx="58" fill="${ink}"/>`
+    <rect x="${cx - 58 * scale}" y="${anchorY - 216 * scale}" width="${116 * scale}" height="${204 * scale}" rx="${58 * scale}" fill="black"/>
+    <path d="M ${t(400, 470)} A ${112 * scale} ${112 * scale} 0 0 0 ${t(624, 470)}" stroke="black" stroke-width="${26 * scale}" fill="none" stroke-linecap="round"/>
+    <line x1="${cx}" y1="${anchorY + 66 * scale}" x2="${cx}" y2="${anchorY + 136 * scale}" stroke="black" stroke-width="${26 * scale}" stroke-linecap="round"/>
+    <line x1="${cx - 74 * scale}" y1="${anchorY + 136 * scale}" x2="${cx + 74 * scale}" y2="${anchorY + 136 * scale}" stroke="black" stroke-width="${26 * scale}" stroke-linecap="round"/>
+  `
 }
 
-/**
- * 도안의 실제 경계(스트로크 굵기 포함). 적응형 아이콘 안전 영역 계산에만 쓴다.
- * 좌: 372-118-11 · 우: 732+11 · 상: 296(캡슐) · 하: 648+11.
- */
-const BOX = { x: 243, y: 296, w: 500, h: 363 }
-const CX = BOX.x + BOX.w / 2
-const CY = BOX.y + BOX.h / 2
+function ART(mono = false) {
+  void mono // 더 이상 분기 없음 — 위 주석 참고
+  const { cx, cy, r, gap, micScale } = BADGE
+  const gapR = r + gap
+  const withHoles = (id, base, holes) => `
+  <mask id="${id}"><rect width="1024" height="1024" fill="white"/>${holes}</mask>
+  <g fill="${INK}" mask="url(#${id})">${base}</g>`
+  return `<g transform="translate(${CENTER_DX} ${CENTER_DY})">
+    ${withHoles('vv-folder-gap', `<path d="${FOLDER_PATH}"/>`, `<circle cx="${cx}" cy="${cy}" r="${gapR}" fill="black"/>`)}
+    ${withHoles('vv-badge-mic', `<circle cx="${cx}" cy="${cy}" r="${r}"/>`, micHoles(cx, cy, micScale))}
+  </g>`
+}
 
 /**
  * 적응형 아이콘 전경 축척.
  *
  * 108dp 캔버스에서 실제로 보이는 것은 가운데 72dp이고, 어떤 마스크(원·둥근사각·물방울)로
- * 잘려도 남는 안전 영역은 **지름 66dp 원**이다. 도안의 중심에서 가장 먼 점까지 거리가
- * 그 반지름 33 안에 들어와야 모서리가 잘리지 않는다.
- *   half-diagonal = √(250² + 181.5²) ≈ 308.9  →  308.9 × 0.095 ≈ 29.3 < 33 ✓
- * 결과 폭은 500 × 0.095 = 47.5dp(보이는 영역 72dp의 66%)로, 런처에서 흔한 비율이다.
+ * 잘려도 남는 안전 영역은 **지름 66dp 원**이다. 도안 정중앙(캔버스 중심 512,512 — 위 주석의
+ * 의도적 상하 오프셋이 이미 `translate`에 반영돼 있으므로 CX/CY를 따로 둘 필요가 없다)에서
+ * 가장 먼 점까지 거리가 그 반지름 33 안에 들어와야 모서리가 잘리지 않는다.
+ *
+ * 도안의 꼭짓점·배지 원주를 전부 좌표로 대조한 결과 가장 먼 점은 **배지 바깥 원주**다
+ * (중심거리 222.0 + 반지름 140 ≈ 362.0), 그다음이 폴더 왼쪽 위 모서리(≈351.9).
+ *   362.0 × 0.083 ≈ 30.0 < 33 ✓ (원본과 비슷한 여유폭)
+ * 결과 폭은 572 × 0.083 = 47.5dp — 이전 도안과 거의 같은 시각적 크기다.
  */
-const FG_SCALE = 0.095
+const FG_SCALE = 0.083
 
 const gradientDef = `<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${BG_FROM}"/><stop offset="1" stop-color="${BG_TO}"/>
@@ -105,7 +130,7 @@ function fullIconSvg(px, mask) {
 /** 적응형 아이콘 전경 레이어 — 108dp 전체, 투명 바탕, 도안을 안전 영역 안으로 축소·정렬. */
 function foregroundSvg(px, mono = false) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 108 108">
-    <g transform="translate(54 54) scale(${FG_SCALE}) translate(${-CX} ${-CY})">${ART(mono)}</g>
+    <g transform="translate(54 54) scale(${FG_SCALE}) translate(-512 -512)">${ART(mono)}</g>
   </svg>`
 }
 
@@ -182,7 +207,7 @@ async function main() {
   writeText(
     join(ROOT, 'docs/brand/app-icon.svg'),
     `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">\n` +
-      `<!-- 보이스저장소 앱 아이콘 : 마이크 + 음파(입력) + 글줄(전사 결과). scripts/gen-app-icons.mjs 가 생성 -->\n` +
+      `<!-- 보이스저장소 앱 아이콘 : 폴더(보관·관리) + 마이크 배지(녹음). scripts/gen-app-icons.mjs 가 생성 -->\n` +
       `${gradientDef}${MASKS.squircle}${ART()}\n</svg>\n`,
   )
   written.push('docs/brand/app-icon.svg')
