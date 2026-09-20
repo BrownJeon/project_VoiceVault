@@ -692,3 +692,29 @@ Leader 재계산(§9)이 각각 수행해 2중으로는 덮였으나 3중은 아
 - **커밋 미실행** — 변경은 작업본에만 있다(`llmBudget.ts` 주석 +78행 / 테스트 주석 +9행).
 - **push · 배포 · pm2 재기동 · DB 마이그레이션 전부 미실행.**
 - 주석만이라 **운영에 반영할 실익은 없다**. 다음 배포에 얹혀 나가면 충분하다.
+
+## 배포 기록
+
+| 시각 (UTC+9) | 릴리스 ID | 커밋 | 결과 | 확인 항목 |
+|---|---|---|---|---|
+| 2026-09-20 22:19 | 20260920-221915-1f0b8b17 | 1f0b8b17 | ✅ ok | /login 렌더링·Google OAuth 307 리다이렉트·whisper /health 200 (whisperLoaded/diarizationLoaded=true)·pm2 voicevault/voicevault-whisper online·pm2 로그 ERROR 0건 |
+
+### 배포 상세
+
+- **시간**: 2026-09-20 22:19:15 (약 55초)
+- **변경 내용**: `src/lib/ai/llmBudget.ts` 헤더 주석 갱신 + 테스트 주석 갱신. 실행 코드 0바이트 변경
+- **이전 릴리스**: 20260920-115124-ec1323df (task-040, 2026-09-20 11:51)
+- **DB 마이그레이션**: 미적용 (변경 없음)
+- **배포 대상**: 우분투 blue/green (voicevault 3008 · voicevault-whisper 8090)
+
+### 배포 후 실화면 확인 (deploy-order.md §5 체크리스트)
+
+- [x] `/login` 렌더링: ✅ VoiceVault 타이틀·한국어 설명·Google 로그인 버튼 정상
+- [x] Google OAuth 리다이렉트: ✅ `/api/auth/google` 동작, Google 계정 로그인 페이지로 307 전환
+- [x] whisper `/health`: ✅ 200 OK, `{"status":"ok","whisperLoaded":true,"diarizationLoaded":true}`
+- [x] pm2 두 앱 상태: ✅ voicevault (pid 2885075) · voicevault-whisper (pid 2885155) 모두 online
+- [x] pm2 로그 ERROR: ✅ 기동 직후 예외·스택트레이스 0건, WARNING만 존재(torchaudio 경고, 무해)
+
+### 이상 징후
+
+없음. 배포는 정상 완료됐고 운영이 이전과 동일하게 기능한다(의도한 대로 주석만 변경).
