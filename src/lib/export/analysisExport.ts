@@ -8,7 +8,12 @@
  * 임의 깊이의 object/array), 스키마 정보 없이도 항상 읽을 수 있는 **범용 JSON→Markdown
  * 변환**을 쓴다(필드 라벨을 outputSchema의 description으로 예쁘게 바꾸는 것은 이번 범위
  * 밖 — Reviewer 확인 필요 항목).
+ *
+ * task-042 — 그 범용 변환(`jsonToMarkdown`·`humanizeKey`·`scalarToText`)은 **화면에서도
+ * 같은 규칙으로 그려야 해서** `analysisDoc.ts`(DocNode 중간 표현)로 옮겼다. 여기서는
+ * `docToMarkdown(buildAnalysisDoc(...))`만 부른다 — 구조 규칙은 그 파일 한 곳에만 있다.
  */
+import { buildAnalysisDoc, docToMarkdown } from './analysisDoc'
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -19,56 +24,6 @@ function pad2(n: number): string {
 function formatKst(date: Date): string {
   const kst = new Date(date.getTime() + 9 * 60 * 60 * 1000)
   return `${kst.getUTCFullYear()}-${pad2(kst.getUTCMonth() + 1)}-${pad2(kst.getUTCDate())} ${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`
-}
-
-/** camelCase/snake_case 키 → 사람이 읽기 좋은 라벨. */
-function humanizeKey(key: string): string {
-  const spaced = key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim()
-  if (spaced.length === 0) return key
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
-}
-
-function scalarToText(value: unknown): string {
-  if (value === null || value === undefined || value === '') return '_(없음)_'
-  if (typeof value === 'boolean') return value ? '예' : '아니오'
-  return String(value)
-}
-
-const MAX_HEADING_LEVEL = 6
-
-/** `resultJson`을 재귀적으로 Markdown으로 변환한다. object는 하위 heading, array는 원시값
- *  목록이면 bullet list, object 배열이면 번호 매긴 하위 섹션으로 펼친다. */
-function jsonToMarkdown(value: unknown, depth: number): string {
-  if (value === null || value === undefined) return '_(없음)_'
-
-  if (Array.isArray(value)) {
-    if (value.length === 0) return '_(없음)_'
-    const allScalar = value.every((v) => v === null || typeof v !== 'object')
-    if (allScalar) {
-      return value.map((v) => `- ${scalarToText(v)}`).join('\n')
-    }
-    const headingLevel = Math.min(depth + 3, MAX_HEADING_LEVEL)
-    return value
-      .map((v, i) => `${'#'.repeat(headingLevel)} #${i + 1}\n\n${jsonToMarkdown(v, depth + 1)}`)
-      .join('\n\n')
-  }
-
-  if (typeof value === 'object') {
-    const entries = Object.entries(value as Record<string, unknown>)
-    if (entries.length === 0) return '_(없음)_'
-    const headingLevel = Math.min(depth + 2, MAX_HEADING_LEVEL)
-    return entries
-      .map(([k, v]) => {
-        const label = humanizeKey(k)
-        if (v !== null && typeof v === 'object') {
-          return `${'#'.repeat(headingLevel)} ${label}\n\n${jsonToMarkdown(v, depth + 1)}`
-        }
-        return `- **${label}**: ${scalarToText(v)}`
-      })
-      .join('\n\n')
-  }
-
-  return scalarToText(value)
 }
 
 export interface ExportRecordingMeta {
@@ -100,7 +55,7 @@ export function buildAnalysisMarkdown(recording: ExportRecordingMeta, analysis: 
   if (recording.topic) lines.push(`- 주제: ${recording.topic}`)
   if (recording.purpose) lines.push(`- 목적: ${recording.purpose}`)
   if (recording.issues) lines.push(`- 사전 이슈: ${recording.issues}`)
-  lines.push('', '## 분석 결과', '', jsonToMarkdown(analysis.resultJson, 0), '')
+  lines.push('', '## 분석 결과', '', docToMarkdown(buildAnalysisDoc(analysis.resultJson)), '')
   return lines.join('\n')
 }
 

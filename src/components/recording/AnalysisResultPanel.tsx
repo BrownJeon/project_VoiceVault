@@ -27,6 +27,7 @@ import {
   elapsedSince,
   formatElapsed,
 } from '@/lib/recordings/progressStages'
+import AnalysisDocView from '@/components/analysis/AnalysisDocView'
 import ExportButtons from '@/components/analysis/ExportButtons'
 import MindMapPanel from '@/components/analysis/MindMapPanel'
 import ShareDialog from '@/components/analysis/ShareDialog'
@@ -375,9 +376,17 @@ export default function AnalysisResultPanel({
               )}
               {a.status === 'DONE' && a.resultJson != null && (
                 <>
-                  <pre className="mt-2 max-h-96 overflow-auto break-words whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
-                    {JSON.stringify(a.resultJson, null, 2)}
-                  </pre>
+                  {/* task-042 — 기본 표시는 문서 뷰다. 날 JSON은 접어서 남긴다(원본 확인용).
+                      `<details>`는 이 카드 자체가 쓰는 것과 같은 관례이고 JS 없이 동작한다. */}
+                  <AnalysisDocView value={a.resultJson} />
+                  <details className="mt-2 rounded-md border border-border">
+                    <summary className={`${TOUCH_TARGET} flex w-full cursor-pointer items-center px-3 text-xs text-fg-muted`}>
+                      원본 JSON
+                    </summary>
+                    <pre className="max-h-96 overflow-auto break-words whitespace-pre-wrap border-t border-border bg-surface-muted p-3 text-xs text-fg">
+                      {JSON.stringify(a.resultJson, null, 2)}
+                    </pre>
+                  </details>
                   <div className="mt-2 flex flex-col gap-2">
                     <ExportButtons recordingId={recordingId} analysisId={a.id} />
                     <MindMapPanel

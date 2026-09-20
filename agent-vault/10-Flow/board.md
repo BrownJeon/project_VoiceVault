@@ -226,6 +226,20 @@ tags:
   →QA(FAIL 기각→PASS). 배포 `db4d30c`, 라이브 CSS에서 토큰 라이트/다크 양쪽 값 실측 확인
   → [[task-023-mobile-ux-round]]
 
+- **task-042 분석 결과 화면을 문서 뷰로** — `AnalysisResultPanel` 의 날 JSON `<pre>` 덤프를 제목·글머리표·
+  라벨 문서 뷰로 전환, 원본 JSON 은 `<details>`(기본 닫힘)로 유지. **마크다운 렌더러 미도입** — `resultJson`
+  은 녹음→LLM 산출물이라 md→HTML 렌더는 `htmlSanitize.ts` 위험 모델을 새로 들이는 일. JSON→React 직접
+  렌더로 **HTML 싱크 자체를 제거**(신규 의존성 0, `dangerouslySetInnerHTML` 1곳 유지). 구조 규칙을
+  `analysisDoc.ts` 한 곳에 모아 화면·파일 분기 차단, **내보내기 출력 바이트 불변**을 리팩터 이전 코드로
+  뽑은 골든으로 증명(**3회 독립 재현**). Leader 가 QA 공백(브라우저 4조합)을 미러 전용 하네스로 직접 검증 —
+  실브라우저 `<img onerror>` → **img 0개**. jest 137/1754.
+  **2차(사용자 승인 2건)**: ① `/shared/[token]` 공유 페이지도 전환 — 원본 JSON 접기는 **두지 않음**
+  (공유는 읽으라고 보낸 것 · 비로그인 공개 경로 · 날 JSON 은 템플릿 키를 드러냄), 그 경로 innerHTML **0건**
+  ② 배열 항목 heading `depth+3`→`depth+2` 로 `#1`/하위키 동레벨 해소 — **내보내기 파일 제목도 바뀌므로**
+  골든 diff 16줄이 전부 제목 레벨뿐임을 **3자 독립 확인**(천장은 k=2→k=3 으로 늦춰짐). Leader 실측
+  `#1`=H5/14px vs `Points`=H6/12px. **QA 실브라우저 2회 연속 미수행으로 PASS 2회 기각**, Leader 대행.
+  **미커밋** → [[task-042-analysis-markdown-view]]
+
 - 템플릿 분석 비동기 전환(fire-and-forget+폴링) — 220.9초→응답 1.7초, 중복 409 → [[task-022-async-analysis]]
 - LLM 예산 실측 반영 + llmClient node:http 전환(undici 300초 5번째 인스턴스) → [[task-021-llm-timeout-and-silent-failure]]
 

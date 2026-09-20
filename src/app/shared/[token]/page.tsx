@@ -9,6 +9,7 @@
  */
 import { prisma } from '@/lib/db'
 import MindMapTreeView, { type MindMapTreeNode } from '@/components/analysis/MindMapTreeView'
+import AnalysisDocView from '@/components/analysis/AnalysisDocView'
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0')
@@ -95,9 +96,15 @@ export default async function SharedRecordingPage({ params }: { params: Promise<
               <p className="text-xs text-fg-subtle">{formatKst(a.createdAt)}</p>
             </div>
 
-            <pre className="max-h-96 overflow-auto break-words whitespace-pre-wrap rounded-md bg-surface-muted p-3 text-xs text-fg">
-              {JSON.stringify(a.resultJson, null, 2)}
-            </pre>
+            {/* 원본 JSON `<details>` 는 여기에 두지 않는다(task-042 2차, Leader 판단).
+                (a) 공유는 "읽으라고 보낸 것"이라 수신자에게 날 JSON 이 필요한 상황이 자명하지
+                않다 (b) 이 페이지는 비로그인 공개 경로라 노출면을 최소로 유지하는 편이 맞다
+                (c) 날 JSON 은 템플릿 내부 키 이름·구조를 그대로 드러내는데 그건 수신자에게
+                줄 정보가 아니다. 녹음 소유자용 `AnalysisResultPanel` 에는 그대로 있다. */}
+            <div>
+              <h3 className="mb-2 text-xs font-semibold text-fg-subtle">분석 결과</h3>
+              <AnalysisDocView value={a.resultJson} />
+            </div>
 
             {mindMap && (
               <div className="border-t border-border pt-3">
