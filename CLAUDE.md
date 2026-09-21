@@ -69,6 +69,8 @@ Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다.
 
 자세한 역할은 `.claude/agents/*.md` 참고.
 
+화면이 바뀌는 변경은 [`../docs/browser-verification.md`](../docs/browser-verification.md) 절차로 **실브라우저에서** 검증한다 — 단위 테스트(jsdom)는 Tailwind 를 적용하지 않아 다크 토큰·가로넘침·터치 대상 크기를 검증하지 못한다. 도구 가용성은 세션마다 다르므로 **매 세션 실측**하고, 없으면 `NOT_VERIFIED` 로 보고한다.
+
 ## Phase 로드맵
 
 | Phase | 내용 | 상태 |
