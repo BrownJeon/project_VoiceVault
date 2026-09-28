@@ -22,7 +22,7 @@
 
 ```
 VoiceVault/
-├── .claude/{settings.json, agents/{leader,developer,analyst,reviewer,qa,deployer}.md}
+├── .claude/{settings.json, agents/{leader,designer,developer,analyst,reviewer,qa,deployer,judge,codex}.md}
 ├── deploy.yml               # 배포 매니페스트 (docs/dev-deploy-workflow.md §3)
 ├── .devmirror               # 로컬 실행 미러 대상 (scripts/sync-local.sh 공용본)
 ├── agent-vault/{00-Context,10-Flow,20-Log,30-Knowledge}
@@ -56,11 +56,12 @@ VoiceVault/
 
 ## 에이전트 팀
 
-Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다. 5인 팀:
+Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다. 9인 팀(역할 파일 `.claude/agents/` 9개 — 2026-09-28 기준):
 
 | 역할 | 모델 | 담당 |
 |------|------|------|
 | leader | **Opus** | 요구사항 분석·작업 분배·Agent Vault 이력 큐레이션·최종 보고 |
+| designer | **Opus** | 화면 신규·구조 변경 시 버전별 HTML 데모(`docs/demo/`, 모바일 390px) → 사용자 승인 → 구현 가이드. 실 코드 미작성 (2026-09-28 데모 검토 게이트, ADP-001 D-09) |
 | developer | **Opus** | Next.js·Prisma·whisper-service·외부 API 연동 구현 |
 | analyst | **Fable** | WhisperX 파이프라인·템플릿·태그·Obsidian·SmartCollection·과금 모델 설계 |
 | reviewer | **Sonnet** | 아키텍처·보안(OAuth/scope/결제웹훅/ShareLink 엔트로피) 독립 감사 |
@@ -70,6 +71,8 @@ Workspace의 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이 활성화되어 있다.
 | codex | **Haiku** | judge 개입 판정 시에만 Codex CLI 읽기 전용 검토 실행·기록. 실패해도 작업 진행 후 실패 내역 보고 |
 
 자세한 역할은 `.claude/agents/*.md` 참고.
+
+화면을 새로 만들거나 구조를 바꾸는 작업은 **데모 검토 게이트**를 거친다 — judge 가 데모 수준을 판정하고, 사용자가 designer 데모를 승인한 뒤에만 화면 코드를 쓴다(절차 정본: 워크스페이스 [`docs/demo-review-gate.md`](../docs/demo-review-gate.md)).
 
 화면이 바뀌는 변경은 [`../docs/browser-verification.md`](../docs/browser-verification.md) 절차로 **실브라우저에서** 검증한다 — 단위 테스트(jsdom)는 Tailwind 를 적용하지 않아 다크 토큰·가로넘침·터치 대상 크기를 검증하지 못한다. 도구 가용성은 세션마다 다르므로 **매 세션 실측**하고, 없으면 `NOT_VERIFIED` 로 보고한다.
 
@@ -155,6 +158,7 @@ cd whisper-service && pip install -r requirements.txt && uvicorn main:app --port
 프로젝트: VoiceVault
 팀 구성:
   - leader     (Opus)   — 요구사항 분석·작업 분배·최종 보고
+  - designer   (Opus)   — 화면 데모(docs/demo/) → 사용자 승인 → 구현 가이드 (데모 검토 게이트)
   - developer  (Opus)   — Next.js·Prisma·whisper-service·외부 API 연동 구현
   - analyst    (Fable)  — WhisperX·템플릿·태그·Obsidian·SmartCollection·과금 모델 설계
   - reviewer   (Sonnet) — 아키텍처·보안 독립 감사
@@ -163,7 +167,7 @@ cd whisper-service && pip install -r requirements.txt && uvicorn main:app --port
   - judge      (Haiku)  — Jev 판정: 작업 접수 분류·developer 모델·Codex 개입(C1 설계·C2 리뷰 후·C3 재발)
   - codex      (Haiku)  — judge 판정 시에만 Codex 읽기 전용 외부 검토, 실패는 보고 후 진행
 
-워크플로우: Leader(→Judge 접수) → Analyst → [Judge C1 → Codex?] → Developer → Reviewer → [Judge C2 → Codex? → Reviewer 판정] → QA → Deployer → Leader
+워크플로우: Leader(→Judge 접수) → Analyst → [데모 게이트: Designer 데모 → 사용자 승인] → [Judge C1 → Codex?] → Developer → Reviewer → [Judge C2 → Codex? → Reviewer 판정] → QA → Deployer → Leader
 작업 지시 방법:
   → leader에게 직접 요청하면 팀이 역할별로 분담해서 처리합니다.
   → 팀 정리 시: "팀 정리해줘" 또는 "Clean up the team"
