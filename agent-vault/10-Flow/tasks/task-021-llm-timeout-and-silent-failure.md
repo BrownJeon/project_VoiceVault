@@ -5,7 +5,7 @@ tags:
   - domain/bug
 aliases:
   - 템플릿 추천 조용한 실패
-status: doing
+status: done
 updated: 2026-08-28
 ---
 # task-021 LLM 타임아웃 변동폭 + 조용한 실패, 그리고 REV-017 L-1

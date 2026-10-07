@@ -6,7 +6,7 @@ tags:
 aliases:
   - 세그먼트 수정 트랜잭션 5초 만료
   - 같은 계열 네 번째
-status: doing
+status: done
 updated: 2026-08-28
 ---
 # task-020 [BUG] 세그먼트 수정 라우트가 같은 5초 기본 상한에 걸린다 (같은 계열 4번째)

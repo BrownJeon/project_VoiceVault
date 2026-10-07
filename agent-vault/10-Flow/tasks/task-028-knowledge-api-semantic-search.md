@@ -1,7 +1,7 @@
 ---
 task_id: task-028
 title: "대외 지식 API(/api/v1/knowledge/search) 의미검색 전환 — 설계 사양"
-status: review
+status: done
 roles_involved: [leader, analyst]
 related_tasks: [task-007-phase6-knowledge-api, task-008-phase7-ask-qa, task-024-post-023-backlog, task-027-kb-reindex]
 tags:

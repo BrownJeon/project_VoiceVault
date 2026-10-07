@@ -5,7 +5,7 @@ tags:
   - domain/storage
 aliases:
   - 계정별 vault 분리
-status: doing
+status: done
 updated: 2026-08-27
 ---
 # task-017 knowledge-vault 계정별 경로 분리

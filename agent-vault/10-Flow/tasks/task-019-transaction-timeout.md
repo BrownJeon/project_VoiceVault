@@ -6,7 +6,7 @@ tags:
 aliases:
   - 세그먼트 저장 트랜잭션 5초 만료
   - P2028
-status: doing
+status: done
 updated: 2026-08-28
 ---
 # task-019 [BUG] 긴 녹음의 세그먼트 저장이 Prisma 트랜잭션 기본 상한 5초에 걸린다

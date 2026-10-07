@@ -5,7 +5,7 @@ tags:
   - domain/bug
 aliases:
   - 긴 녹음 전사 실패
-status: doing
+status: done
 updated: 2026-08-27
 ---
 # task-018 [BUG] 긴 녹음의 whisper-service 호출이 5분에 끊긴다

@@ -5,7 +5,7 @@ tags:
   - domain/architecture
 aliases:
   - 분석 비동기 전환
-status: doing
+status: done
 updated: 2026-08-28
 ---
 # task-022 템플릿 분석 비동기 전환 (fire-and-forget + 폴링)

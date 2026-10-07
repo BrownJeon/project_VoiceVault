@@ -6,7 +6,7 @@ tags:
 aliases:
   - task-015
   - CRUD 완결성 개선
-status: doing (2026-08-27 project-4b 세션이 착수 — 선행 조건이던 task-013 마무리·AI 연동 정상화 완료됨)
+status: done
 created: 2026-08-27
 ---
 
