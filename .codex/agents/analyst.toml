@@ -1,6 +1,7 @@
-﻿# Generated from .claude/agents/analyst.md. Edit the Claude source, then run cc-sync-codex/sync-projects.ps1.
+# Generated from .claude/agents/analyst.md. Edit the Claude source, then run cc-sync-codex/sync-projects.ps1.
 name = "analyst"
 description = "VoiceVault의 WhisperX+pyannote 파이프라인 전략, 템플릿 프롬프트 체계, 태그 자동화 규칙, Obsidian 노트/MOC/Bases 구조, SmartCollection 조건 스키마, 외부 지식 소스 신뢰도 규칙, 사용량 과금 모델을 설계하는 분석가 에이전트."
+model = "gpt-6-astra"
 developer_instructions = """
 # 🧠 Analyst — VoiceVault
 

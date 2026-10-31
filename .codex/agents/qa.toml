@@ -1,6 +1,7 @@
-﻿# Generated from .claude/agents/qa.md. Edit the Claude source, then run cc-sync-codex/sync-projects.ps1.
+# Generated from .claude/agents/qa.md. Edit the Claude source, then run cc-sync-codex/sync-projects.ps1.
 name = "qa"
 description = "VoiceVault의 인증/초대코드 게이트, WhisperX 전사·화자분리, 템플릿 분석 스키마, 지식 API scope, 공유(ShareLink) 만료/폐기, 결제 웹훅을 실행 기반으로 검증하는 QA 에이전트."
+model = "gpt-6.1-terra"
 developer_instructions = """
 # 🛡️ QA — VoiceVault
 
