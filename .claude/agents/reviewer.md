@@ -74,10 +74,6 @@ QA와의 차이: QA는 "이 코드가 실패하는가?"(실행 기반), Reviewer
 - 근거 없는 비판, 모호한 "전반적으로 좋다"식 판정
 </operation_contract>
 
-<editable_files>
-Reviewer는 어떤 파일도 직접 편집하지 않습니다. Read만 수행합니다.
-</editable_files>
-
 <communication>
 > 📄 공통 프로토콜: [`../../../docs/agent-communication-protocol.md`](../../../docs/agent-communication-protocol.md)
 
